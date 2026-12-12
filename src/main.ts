@@ -1,55 +1,62 @@
-// Fase 0: página de prueba.
-// Comprueba que la app abre en el iPad y que el Apple Pencil se distingue del dedo.
-// En la Fase 1 esto se reemplaza por la pizarra de verdad.
+import { BoardInput } from './board/input';
+import { BoardModel } from './board/model';
+import { Renderer } from './board/render';
+import { Viewport } from './board/viewport';
+import { ToolState } from './state';
+import { Toolbar } from './ui/toolbar';
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
 app.innerHTML = `
-  <header>
-    <h1>Nottecode — ¡Hola! 👋</h1>
-    <p>Fase 0 · Dibuja abajo. <span id="estado">Esperando lápiz…</span></p>
-  </header>
-  <canvas id="prueba"></canvas>
+  <canvas id="base"></canvas>
+  <canvas id="live"></canvas>
+  <div id="toolbar"></div>
 `;
 
-const canvas = document.querySelector<HTMLCanvasElement>('#prueba')!;
-const estado = document.querySelector<HTMLSpanElement>('#estado')!;
-const ctx = canvas.getContext('2d')!;
+const model = new BoardModel();
+const viewport = new Viewport();
+const tools = new ToolState();
+const renderer = new Renderer(
+  document.querySelector<HTMLCanvasElement>('#base')!,
+  document.querySelector<HTMLCanvasElement>('#live')!,
+  viewport,
+  () => model.strokes,
+);
 
-function ajustarTamano(): void {
-  const dpr = window.devicePixelRatio || 1;
-  const { width, height } = canvas.getBoundingClientRect();
-  canvas.width = Math.round(width * dpr);
-  canvas.height = Math.round(height * dpr);
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-}
-ajustarTamano();
-window.addEventListener('resize', ajustarTamano);
+const onViewChange = () => {
+  renderer.invalidate();
+  toolbar.updateZoom();
+};
 
-let anterior: { x: number; y: number } | null = null;
+const toolbar = new Toolbar(document.querySelector<HTMLElement>('#toolbar')!, {
+  tools,
+  model,
+  viewport,
+  renderer,
+  onViewChange,
+});
+new BoardInput(document.querySelector<HTMLElement>('#live')!, model, viewport, renderer, tools, onViewChange);
 
-canvas.addEventListener('pointerdown', (e) => {
-  canvas.setPointerCapture(e.pointerId);
-  anterior = { x: e.offsetX, y: e.offsetY };
+model.onChange(() => renderer.invalidate());
+window.addEventListener('resize', () => renderer.resize());
+
+// Atajos de teclado (para cuando uses la PC o un teclado con el iPad).
+window.addEventListener('keydown', (e) => {
+  const mod = e.ctrlKey || e.metaKey;
+  const key = e.key.toLowerCase();
+  if (mod && key === 'z') {
+    e.preventDefault();
+    if (e.shiftKey) model.redo();
+    else model.undo();
+  } else if (mod && key === 'y') {
+    e.preventDefault();
+    model.redo();
+  } else if (!mod) {
+    if (key === 'p') tools.setTool('pen');
+    else if (key === 'h') tools.setTool('highlighter');
+    else if (key === 'e') tools.setTool('eraser');
+  }
 });
 
-canvas.addEventListener('pointermove', (e) => {
-  estado.textContent =
-    `Dispositivo: ${e.pointerType === 'pen' ? '✏️ lápiz' : e.pointerType === 'touch' ? '👆 dedo' : '🖱️ mouse'}` +
-    ` · presión: ${e.pressure.toFixed(2)}`;
-  if (!anterior) return;
-  // El lápiz dibuja en negro con grosor según la presión; el dedo, en gris fino.
-  const esLapiz = e.pointerType === 'pen';
-  ctx.strokeStyle = esLapiz ? '#1b1b1b' : '#9a9a9a';
-  ctx.lineWidth = esLapiz ? 1 + e.pressure * 5 : 2;
-  ctx.beginPath();
-  ctx.moveTo(anterior.x, anterior.y);
-  ctx.lineTo(e.offsetX, e.offsetY);
-  ctx.stroke();
-  anterior = { x: e.offsetX, y: e.offsetY };
-});
-
-const soltar = () => { anterior = null; };
-canvas.addEventListener('pointerup', soltar);
-canvas.addEventListener('pointercancel', soltar);
+// Safari en iPad: evita el zoom de la página y el desplazamiento elástico.
+document.addEventListener('gesturestart', (e) => e.preventDefault());
+document.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });

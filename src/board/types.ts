@@ -1,0 +1,23 @@
+/** Herramientas de la pizarra. */
+export type Tool = 'pen' | 'highlighter' | 'eraser';
+
+/** Punto de un trazo en coordenadas de la pizarra: [x, y, presión 0–1]. */
+export type Point = [x: number, y: number, pressure: number];
+
+/** Un trazo guardado en la pizarra. */
+export interface Stroke {
+  id: string;
+  /** Orden de dibujo (los mayores van encima). */
+  seq: number;
+  tool: 'pen' | 'highlighter';
+  color: string;
+  /** Grosor en unidades de la pizarra. */
+  size: number;
+  points: Point[];
+  /** true si la presión es real (Apple Pencil); false si se simula (mouse). */
+  realPressure: boolean;
+  /** Quién lo dibujó. La IA dibujará en su propia "capa". */
+  author: 'user' | 'ai';
+  /** Momento en que se empezó (ms). Servirá para agrupar trazos en "pasos". */
+  createdAt: number;
+}

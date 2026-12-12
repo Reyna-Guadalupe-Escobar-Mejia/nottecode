@@ -13,5 +13,8 @@
     "@vitejs/plugin-basic-ssl": "^2.3.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.2"
+  },
+  "dependencies": {
+    "perfect-freehand": "^1.2.3"
   }
 }

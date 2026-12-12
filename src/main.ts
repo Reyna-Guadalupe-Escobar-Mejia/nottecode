@@ -1,6 +1,7 @@
 import { LiveCall } from './ai/call';
 import { BoardVision, MAX_SIDE } from './ai/vision';
 import { Painter } from './ai/painter';
+import { drawLabels, findBlocks, type Block } from './ai/blocks';
 import { DrawTools } from './ai/tools';
 import type { Bounds } from './board/geometry';
 import { BoardInput } from './board/input';
@@ -73,14 +74,20 @@ const visibleArea = (): Bounds => {
 };
 /** Zona de la pizarra de la última imagen que vio la IA (sus coordenadas se refieren a ella). */
 let seenArea: Bounds | null = null;
+/** Bloques numerados de esa misma imagen. */
+let seenBlocks: Block[] = [];
 const vision = new BoardVision(
   () => call.connected,
   () => {
     const area = visibleArea();
     seenArea = area;
+    seenBlocks = findBlocks(model.strokes, area);
     const ppu = MAX_SIDE / Math.max(area.maxX - area.minX, area.maxY - area.minY);
     // Incluye lo que señalas con el puntero, para que la IA sepa de qué hablas.
-    return renderImage([...model.strokes, ...renderer.visibleLasers()], renderer.background, area, ppu);
+    const img = renderImage([...model.strokes, ...renderer.visibleLasers()], renderer.background, area, ppu);
+    // Números de bloque: solo los ve la IA, para que señale con precisión.
+    drawLabels(img, seenBlocks, area, ppu);
+    return img;
   },
   (img) => call.sendImage(img),
 );
@@ -89,7 +96,12 @@ call.onConnected = () => vision.sendNow();
 
 // La IA dibuja: sus funciones se convierten en trazos a mano alzada.
 const painter = new Painter(model, viewport, renderer);
-const drawTools = new DrawTools(painter, model, () => seenArea ?? visibleArea());
+const drawTools = new DrawTools(
+  painter,
+  model,
+  () => seenArea ?? visibleArea(),
+  () => seenBlocks,
+);
 call.onToolCall = (c) => drawTools.run(c);
 call.onToolCancel = (ids) => painter.cancel(ids);
 model.onChange(() => vision.changed());

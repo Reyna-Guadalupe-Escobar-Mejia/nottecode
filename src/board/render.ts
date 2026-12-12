@@ -142,8 +142,12 @@ export class Renderer {
     for (const s of this.aiLive) {
       if (s.points.length === 0) continue;
       this.viewport.apply(ctx, this.dpr);
-      ctx.fillStyle = s.color;
-      ctx.fill(livePath(s));
+      if (s.tool === 'laser') {
+        paintLaser(ctx, livePath(s), 1, this.dpr);
+      } else {
+        ctx.fillStyle = s.color;
+        ctx.fill(livePath(s));
+      }
     }
 
     if (this.live && this.live.points.length > 0) {

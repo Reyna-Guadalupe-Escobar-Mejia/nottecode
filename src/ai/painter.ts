@@ -17,7 +17,8 @@ export interface Pen {
   color: string;
   /** Grosor en px de pantalla. */
   size: number;
-  tool?: 'pen' | 'highlighter';
+  /** 'laser' = puntero: se ve unos segundos y se borra solo. */
+  tool?: 'pen' | 'highlighter' | 'laser';
 }
 
 interface Job {
@@ -64,7 +65,7 @@ export class Painter {
     if (pts.length === 0) return;
     const tool = pen.tool ?? 'pen';
     let line = resample(pts, this.px(3));
-    if (tool === 'pen' && line.length > 2) line = chaikin(line, 2);
+    if (tool !== 'highlighter' && line.length > 2) line = chaikin(line, 2);
     line = wobble(line, this.px(opts.wobble ?? 0.9), this.px(70));
     const full = withPressure(line, tool === 'pen');
     const dist = [0];
@@ -123,9 +124,13 @@ export class Painter {
       this.renderer.aiLive.delete(job.stroke);
       this.current = null;
       job.stroke.points = job.full;
-      job.stroke.seq = this.model.nextSeq();
-      job.stroke.createdAt = Date.now();
-      this.model.add(job.stroke);
+      if (job.stroke.tool === 'laser') {
+        this.renderer.finishLaser(job.stroke); // se desvanece solo, no se guarda
+      } else {
+        job.stroke.seq = this.model.nextSeq();
+        job.stroke.createdAt = Date.now();
+        this.model.add(job.stroke);
+      }
     }
     this.renderer.invalidate(false);
     if (this.current || this.queue.length > 0) this.frame = requestAnimationFrame(this.tick);

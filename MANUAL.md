@@ -135,15 +135,20 @@ temblor y variación de presión, para que parezcan hechos a mano y no círculos
 
 ## 7. Funciones que la IA puede llamar
 
-Coordenadas: las de la imagen más reciente que vio la IA, de 0 a 1000, en orden `[y, x]`
-(la convención nativa de Gemini). Están declaradas en `src/ai/tools.ts` y las dibuja `src/ai/painter.ts`.
+**Mapa de bloques** (`src/ai/blocks.ts`): la app agrupa la escritura en bloques (términos, números,
+fracciones, con sus exponentes) y los numera en orden de lectura con etiquetas moradas que **solo ve la
+IA** en su imagen. Para señalar escritura, la IA usa esos números: la marca queda exacta.
+
+Coordenadas (para dibujos libres): las de la imagen más reciente, de 0 a 1000, en orden `[y, x]`
+(la convención nativa de Gemini). Declaradas en `src/ai/tools.ts`; las dibuja `src/ai/painter.ts`.
 Son *NON_BLOCKING*: la IA sigue hablando mientras se dibujan, y la respuesta va con `SILENT`.
+Todas aceptan `puntero: true` (trazo láser temporal, para recalcar algo ya marcado).
 
 | Función | Qué hace | Estado |
 |---|---|---|
-| `marcar(estilo, caja, color)` | Encierra, subraya, tacha, equis, recuadro o resalta. La app **ajusta la caja a la tinta** que hay dentro | Hecha (Fase 5) |
-| `flecha(desde, hasta, color)` | Flecha a mano, cuerpo un poco curvo y punta en "V" | Hecha (Fase 5) |
-| `dibujar(trazos, color, grosor)` | **El lápiz libre**: diagramas, ejes, curvas, vectores | Hecha (Fase 5) |
+| `marcar(estilo, bloques \| caja, color)` | Encierra, subraya, tacha, equis, recuadro o resalta. Con caja, la app **la ajusta a la tinta** | Hecha |
+| `flecha(hacia_bloque \| hasta, desde, color)` | Flecha a mano, cuerpo un poco curvo y punta en "V" | Hecha |
+| `dibujar(trazos, color, grosor)` | **El lápiz libre**: diagramas, ejes, curvas, vectores | Hecha |
 | `borrar_mis_marcas()` | Borra los trazos de la IA (también hay un botón "Marcas IA") | Hecha (Fase 5) |
 | `escribir(texto, …)` | Texto con letra manuscrita animada | Pendiente |
 | `escribir_formula(latex, …)` | Fórmula | Pendiente |

@@ -131,7 +131,7 @@ export class BoardInput {
     const events = e.getCoalescedEvents?.() ?? [];
     for (const ev of events.length > 0 ? events : [e]) {
       if (this.current) this.addPoint(ev);
-      else this.eraseAt(ev);
+      else if (this.erasing) this.eraseAt(ev);
     }
     this.renderer.invalidate(this.erasing !== null);
   };

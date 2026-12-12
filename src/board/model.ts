@@ -41,6 +41,15 @@ export class BoardModel {
     if (strokes.length > 0) this.commit({ kind: 'remove', strokes });
   }
 
+  /** Reemplaza todo el contenido (al abrir otra pizarra). Reinicia el historial. */
+  load(strokes: Stroke[]): void {
+    this.list = [...strokes].sort((a, b) => a.seq - b.seq);
+    this.undoStack = [];
+    this.redoStack = [];
+    this.seqCounter = this.list.reduce((m, s) => Math.max(m, s.seq), 0);
+    this.emit();
+  }
+
   /** Borra todo (se puede deshacer). */
   clear(): void {
     this.remove([...this.list]);

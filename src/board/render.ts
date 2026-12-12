@@ -80,32 +80,12 @@ export class Renderer {
 
     this.viewport.apply(ctx, this.dpr);
     const view = this.visibleWorld();
-    this.drawBackground(ctx, view);
+    drawBackground(ctx, view, this.viewport.scale, this.background);
 
     for (const s of this.getStrokes()) {
       if (this.hidden.has(s.id) || !intersects(strokeBounds(s), view)) continue;
-      paint(ctx, s, strokePath(s));
+      paintStroke(ctx, s, strokePath(s));
     }
-  }
-
-  private drawBackground(ctx: CanvasRenderingContext2D, v: Bounds): void {
-    if (this.background === 'liso') return;
-    const step = this.background === 'cuadricula' ? GRID : ROW;
-    if (step * this.viewport.scale < 6) return; // demasiado alejado: no se ve
-    ctx.strokeStyle = LINE;
-    ctx.lineWidth = 1 / this.viewport.scale;
-    ctx.beginPath();
-    for (let y = Math.floor(v.minY / step) * step; y <= v.maxY; y += step) {
-      ctx.moveTo(v.minX, y);
-      ctx.lineTo(v.maxX, y);
-    }
-    if (this.background === 'cuadricula') {
-      for (let x = Math.floor(v.minX / step) * step; x <= v.maxX; x += step) {
-        ctx.moveTo(x, v.minY);
-        ctx.lineTo(x, v.maxY);
-      }
-    }
-    ctx.stroke();
   }
 
   private drawLive(): void {
@@ -134,7 +114,64 @@ export class Renderer {
   }
 }
 
-function paint(ctx: CanvasRenderingContext2D, s: Stroke, path: Path2D): void {
+/** Líneas del fondo dentro del rectángulo v (coordenadas de pizarra). */
+export function drawBackground(ctx: CanvasRenderingContext2D, v: Bounds, scale: number, bg: Background): void {
+  if (bg === 'liso') return;
+  const step = bg === 'cuadricula' ? GRID : ROW;
+  if (step * scale < 6) return; // demasiado alejado: no se ve
+  ctx.strokeStyle = LINE;
+  ctx.lineWidth = 1 / scale;
+  ctx.beginPath();
+  for (let y = Math.floor(v.minY / step) * step; y <= v.maxY; y += step) {
+    ctx.moveTo(v.minX, y);
+    ctx.lineTo(v.maxX, y);
+  }
+  if (bg === 'cuadricula') {
+    for (let x = Math.floor(v.minX / step) * step; x <= v.maxX; x += step) {
+      ctx.moveTo(x, v.minY);
+      ctx.lineTo(x, v.maxY);
+    }
+  }
+  ctx.stroke();
+}
+
+/**
+ * Dibuja los trazos en un lienzo aparte (para exportar o hacer miniaturas).
+ * pixelsPerUnit: cuántos píxeles por unidad de pizarra.
+ */
+export function renderImage(
+  strokes: readonly Stroke[],
+  bg: Background,
+  area: Bounds,
+  pixelsPerUnit: number,
+): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round((area.maxX - area.minX) * pixelsPerUnit));
+  canvas.height = Math.max(1, Math.round((area.maxY - area.minY) * pixelsPerUnit));
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = PAPER;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.setTransform(pixelsPerUnit, 0, 0, pixelsPerUnit, -area.minX * pixelsPerUnit, -area.minY * pixelsPerUnit);
+  drawBackground(ctx, area, pixelsPerUnit, bg);
+  for (const s of strokes) paintStroke(ctx, s, strokePath(s));
+  return canvas;
+}
+
+/** Rectángulo que contiene todos los trazos, con margen. null si no hay trazos. */
+export function contentBounds(strokes: readonly Stroke[], pad = 40): Bounds | null {
+  if (strokes.length === 0) return null;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const s of strokes) {
+    const b = strokeBounds(s);
+    minX = Math.min(minX, b.minX);
+    minY = Math.min(minY, b.minY);
+    maxX = Math.max(maxX, b.maxX);
+    maxY = Math.max(maxY, b.maxY);
+  }
+  return { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
+}
+
+export function paintStroke(ctx: CanvasRenderingContext2D, s: Stroke, path: Path2D): void {
   ctx.fillStyle = s.color;
   if (s.tool === 'highlighter') {
     // "multiply": el resaltador tiñe sin tapar la tinta, como uno de verdad.

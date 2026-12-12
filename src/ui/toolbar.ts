@@ -4,6 +4,7 @@ import type { Tool } from '../board/types';
 import type { Viewport } from '../board/viewport';
 import { HIGHLIGHTER_COLORS, PEN_COLORS, type ToolState } from '../state';
 import { icons } from './icons';
+import { onTap } from './tap';
 
 const BACKGROUNDS: Background[] = ['cuadricula', 'rayas', 'liso'];
 const BG_LABEL: Record<Background, string> = { cuadricula: 'Cuadrícula', rayas: 'Rayas', liso: 'Liso' };
@@ -16,6 +17,9 @@ interface Deps {
   viewport: Viewport;
   renderer: Renderer;
   onViewChange: () => void;
+  onOpenBoards: () => void;
+  onExport: () => void;
+  getTitle: () => string;
 }
 
 /** Barra flotante con las herramientas. */
@@ -26,6 +30,9 @@ export class Toolbar {
     this.el = container;
     this.el.className = 'toolbar';
     this.el.innerHTML = `
+      <div class="group">
+        <button data-action="boards" class="title" title="Mis pizarras">${icons.boards}<span></span></button>
+      </div>
       <div class="group">
         <button data-action="undo" title="Deshacer (toque con 2 dedos)">${icons.undo}</button>
         <button data-action="redo" title="Rehacer (toque con 3 dedos)">${icons.redo}</button>
@@ -43,32 +50,15 @@ export class Toolbar {
         <button data-action="bg"></button>
         <button data-action="zoom" class="zoom" title="Volver al 100 %"></button>
         <button data-action="clear" title="Borrar todo">${icons.trash}</button>
+        <button data-action="export" title="Exportar imagen">${icons.share}</button>
       </div>`;
 
-    // Safari en iPad a veces no genera "click" con el Apple Pencil (la punta se mueve
-    // un poquito al tocar). Por eso los botones se activan al levantar el lápiz/dedo/mouse.
-    this.el.addEventListener('pointerdown', (e) => {
-      e.stopPropagation(); // que tocar la barra nunca dibuje ni mueva la pizarra
-      this.pressed = (e.target as HTMLElement).closest('button');
-    });
-    this.el.addEventListener('pointerup', (e) => {
-      const btn = (e.target as HTMLElement).closest('button');
-      if (btn && btn === this.pressed && !btn.disabled) this.activate(btn);
-      this.pressed = null;
-    });
-    this.el.addEventListener('pointercancel', () => (this.pressed = null));
-    // Teclado (Enter/Espacio): el navegador manda un click sin puntero (detail = 0).
-    this.el.addEventListener('click', (e) => {
-      const btn = (e.target as HTMLElement).closest('button');
-      if (btn && e.detail === 0) this.activate(btn);
-    });
+    onTap(this.el, 'button', (btn) => this.activate(btn as HTMLButtonElement));
 
     d.tools.onChange(() => this.update());
     d.model.onChange(() => this.update());
     this.update();
   }
-
-  private pressed: HTMLButtonElement | null = null;
 
   private activate(btn: HTMLButtonElement): void {
     const { tools, model, viewport, renderer } = this.d;
@@ -89,8 +79,15 @@ export class Toolbar {
           renderer.background = BACKGROUNDS[(i + 1) % BACKGROUNDS.length];
           renderer.invalidate();
           this.update();
+          this.d.onViewChange(); // para que se guarde el fondo elegido
           break;
         }
+        case 'boards':
+          this.d.onOpenBoards();
+          break;
+        case 'export':
+          this.d.onExport();
+          break;
         case 'zoom':
           viewport.resetZoom(renderer.width, renderer.height);
           this.d.onViewChange();
@@ -133,6 +130,7 @@ export class Toolbar {
     const bg = this.btn('bg');
     bg.innerHTML = icons[renderer.background];
     bg.title = `Fondo: ${BG_LABEL[renderer.background]}`;
+    this.btn('boards').querySelector('span')!.textContent = this.d.getTitle();
     this.updateZoom();
   }
 

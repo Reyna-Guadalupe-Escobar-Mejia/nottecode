@@ -3,6 +3,9 @@ import { BoardModel } from './board/model';
 import { Renderer } from './board/render';
 import { Viewport } from './board/viewport';
 import { ToolState } from './state';
+import { BoardSession } from './storage/session';
+import { BoardsPanel } from './ui/boardsPanel';
+import { exportPng } from './ui/export';
 import { Toolbar } from './ui/toolbar';
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
@@ -21,10 +24,13 @@ const renderer = new Renderer(
   viewport,
   () => model.strokes,
 );
+const session = new BoardSession(model, viewport, renderer);
+const panel = new BoardsPanel(session);
 
 const onViewChange = () => {
   renderer.invalidate();
   toolbar.updateZoom();
+  session.viewChanged();
 };
 
 const toolbar = new Toolbar(document.querySelector<HTMLElement>('#toolbar')!, {
@@ -33,14 +39,21 @@ const toolbar = new Toolbar(document.querySelector<HTMLElement>('#toolbar')!, {
   viewport,
   renderer,
   onViewChange,
+  onOpenBoards: () => void panel.show(),
+  onExport: () => exportPng(model.strokes, renderer.background, session.meta?.name ?? 'pizarra'),
+  getTitle: () => session.meta?.name ?? '',
 });
 new BoardInput(document.querySelector<HTMLElement>('#live')!, model, viewport, renderer, tools, onViewChange);
 
 model.onChange(() => renderer.invalidate());
+session.onChange(() => toolbar.update());
 window.addEventListener('resize', () => renderer.resize());
+
+void session.start();
 
 // Atajos de teclado (para cuando uses la PC o un teclado con el iPad).
 window.addEventListener('keydown', (e) => {
+  if ((e.target as HTMLElement).closest?.('input, textarea')) return;
   const mod = e.ctrlKey || e.metaKey;
   const key = e.key.toLowerCase();
   if (mod && key === 'z') {
@@ -54,9 +67,22 @@ window.addEventListener('keydown', (e) => {
     if (key === 'p') tools.setTool('pen');
     else if (key === 'h') tools.setTool('highlighter');
     else if (key === 'e') tools.setTool('eraser');
+    else if (key === 'escape') panel.hide();
   }
 });
 
-// Safari en iPad: evita el zoom de la página y el desplazamiento elástico.
+// Safari en iPad: evita el zoom de la página y el desplazamiento elástico
+// (excepto en listas que sí deben desplazarse, como la de pizarras).
 document.addEventListener('gesturestart', (e) => e.preventDefault());
-document.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+document.addEventListener(
+  'touchmove',
+  (e) => {
+    if (!(e.target as HTMLElement).closest?.('.scrollable')) e.preventDefault();
+  },
+  { passive: false },
+);
+
+// App instalable y que abre sin internet (solo en la versión publicada).
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  void navigator.serviceWorker.register('./sw.js');
+}

@@ -1,9 +1,11 @@
 import { Behavior, type FunctionCall, type FunctionDeclaration } from '@google/genai';
-import { strokeBounds, type Bounds } from '../board/geometry';
+import { coverPoints, strokeBounds, type Bounds } from '../board/geometry';
 import type { BoardModel } from '../board/model';
 import { LASER_COLOR } from '../board/render';
+import type { Glyph } from '../board/types';
 import type { Block } from './blocks';
 import type { Painter, P, Pen } from './painter';
+import { missingChars, writeFormula, writeText, type Written } from './writing';
 
 /**
  * Funciones que la IA puede llamar para dibujar en la pizarra.
@@ -29,6 +31,9 @@ const HIGHLIGHTS: Record<string, string> = {
 };
 const SIZES: Record<string, number> = { fino: 2.5, normal: 3.5, grueso: 6 };
 const LASER_SIZE = 5;
+/** Tamaño de letra en px de pantalla. */
+const TEXT_SIZES: Record<string, number> = { 'pequeño': 26, normal: 34, grande: 46 };
+const FORMULA_SIZES: Record<string, number> = { 'pequeño': 24, normal: 30, grande: 38 };
 
 const ESTILOS = ['encerrar', 'subrayar', 'tachar', 'equis', 'recuadro', 'resaltar'] as const;
 type Estilo = (typeof ESTILOS)[number];
@@ -53,6 +58,21 @@ const bloques = {
     'Números de los bloques que quieres marcar (las etiquetas moradas de la imagen). Varios bloques se marcan ' +
     'juntos como uno solo, por ejemplo [4, 5, 6] para un renglón entero.',
 };
+
+/** Parámetros comunes de dónde y cómo escribir. */
+function placement() {
+  return {
+    cerca_de_bloque: { type: 'integer', description: 'Número del bloque junto al que se escribe.' },
+    lado: {
+      type: 'string',
+      enum: ['derecha', 'abajo', 'arriba', 'izquierda'],
+      description: 'Lado del bloque donde se escribe. Por defecto derecha.',
+    },
+    posicion: { ...yx, description: 'Esquina superior izquierda donde escribir: [y, x] de 0 a 1000 (si no usas bloque).' },
+    tamano: { type: 'string', enum: ['pequeño', 'normal', 'grande'], description: 'Por defecto normal.' },
+    color: { ...color, description: 'Por defecto azul.' },
+  };
+}
 
 export const DRAW_TOOLS: FunctionDeclaration[] = [
   {
@@ -126,6 +146,39 @@ export const DRAW_TOOLS: FunctionDeclaration[] = [
     },
   },
   {
+    name: 'escribir',
+    description:
+      'Escribe texto corto con letra manuscrita (una etiqueta, una nota, una palabra clave). Para cualquier ' +
+      'cosa matemática (símbolos, letras griegas, exponentes, fracciones) usa escribir_formula. ' +
+      'Ubícalo junto a un bloque (cerca_de_bloque + lado), en una posición, o déjalo vacío y la app busca ' +
+      'un espacio libre debajo de lo escrito.',
+    behavior: Behavior.NON_BLOCKING,
+    parametersJsonSchema: {
+      type: 'object',
+      properties: {
+        texto: { type: 'string', description: 'Texto corto (máx. ~40 caracteres por renglón). \\n para otro renglón.' },
+        ...placement(),
+      },
+      required: ['texto'],
+    },
+  },
+  {
+    name: 'escribir_formula',
+    description:
+      'Escribe una fórmula o expresión matemática bien formada (LaTeX): fracciones, raíces, exponentes, ' +
+      'integrales, letras griegas, vectores, unidades. Ubícala junto a un bloque, en una posición, o deja ' +
+      'que la app busque un espacio libre.',
+    behavior: Behavior.NON_BLOCKING,
+    parametersJsonSchema: {
+      type: 'object',
+      properties: {
+        latex: { type: 'string', description: 'La fórmula en LaTeX, sin $ (por ejemplo: \\frac{a}{b} = \\sqrt{x^2+1}).' },
+        ...placement(),
+      },
+      required: ['latex'],
+    },
+  },
+  {
     name: 'borrar_mis_marcas',
     description: 'Borra todo lo que tú (la IA) dibujaste en la pizarra. No toca lo que escribió la persona.',
     behavior: Behavior.NON_BLOCKING,
@@ -134,6 +187,9 @@ export const DRAW_TOOLS: FunctionDeclaration[] = [
 ];
 
 export class DrawTools {
+  /** Lugares ya ocupados por textos que todavía se están escribiendo. */
+  private reserved: { b: Bounds; until: number }[] = [];
+
   constructor(
     private painter: Painter,
     private model: BoardModel,
@@ -144,12 +200,32 @@ export class DrawTools {
   ) {}
 
   /** Ejecuta una llamada de la IA. Devuelve lo que se le responde. */
-  run(call: FunctionCall): Record<string, unknown> {
+  async run(call: FunctionCall): Promise<Record<string, unknown>> {
     const id = call.id ?? crypto.randomUUID();
     const a = (call.args ?? {}) as Record<string, any>;
     const laser = a.puntero === true;
     try {
       switch (call.name) {
+        case 'escribir': {
+          const text = String(a.texto ?? '').trim();
+          if (!text) throw new Error('El texto está vacío.');
+          const missing = await missingChars(text);
+          if (missing.length > 0) {
+            throw new Error(`La letra manuscrita no tiene ${missing.join(' ')}: escríbelo con escribir_formula.`);
+          }
+          const size = this.painter.px(TEXT_SIZES[a.tamano] ?? TEXT_SIZES.normal);
+          const w = await writeText(text, size);
+          this.place(id, w, a, Math.min(3000, Math.max(400, text.length * 75)));
+          return { output: 'Texto escrito.' };
+        }
+        case 'escribir_formula': {
+          const tex = String(a.latex ?? '').trim().replace(/^\$+|\$+$/g, '');
+          if (!tex) throw new Error('La fórmula está vacía.');
+          const size = this.painter.px(FORMULA_SIZES[a.tamano] ?? FORMULA_SIZES.normal);
+          const w = await writeFormula(tex, size);
+          this.place(id, w, a, Math.min(3000, Math.max(600, tex.length * 45)));
+          return { output: 'Fórmula escrita.' };
+        }
         case 'marcar':
           return this.mark(id, a, laser);
         case 'flecha':
@@ -220,6 +296,102 @@ export class DrawTools {
     if (!a.desde || !a.hasta) throw new Error('Indica hacia_bloque, o bien desde y hasta.');
     this.painter.arrow(id, this.point(a.desde), this.point(a.hasta), pen);
     return { output: 'Flecha dibujada.' };
+  }
+
+  /** Ubica un texto o fórmula, sin tapar nada, y lo manda a escribir. */
+  private place(id: string, w: Written, a: Record<string, any>, ms: number): void {
+    const px = (n: number) => this.painter.px(n);
+    // Separación suficiente para no chocar con un óvalo que la IA haya hecho alrededor del bloque.
+    const gap = px(26);
+    let want: P;
+    if (typeof a.cerca_de_bloque === 'number') {
+      const b = this.blockBounds([a.cerca_de_bloque]);
+      const cy = (b.minY + b.maxY) / 2;
+      switch (a.lado) {
+        case 'abajo': want = [b.minX, b.maxY + gap]; break;
+        case 'arriba': want = [b.minX, b.minY - gap - w.h]; break;
+        case 'izquierda': want = [b.minX - gap - w.w, cy - w.h / 2]; break;
+        default: want = [b.maxX + gap, cy - w.h / 2];
+      }
+    } else if (a.posicion) {
+      want = this.point(a.posicion);
+    } else {
+      // Sin indicación: debajo de lo que escribió la persona.
+      const content = this.userContent();
+      const safe = this.safeArea();
+      want = content ? [content.minX, content.maxY + px(24)] : [safe.minX + px(40), safe.minY + px(20)];
+    }
+    const [x, y] = this.freeSpot(want, w.w, w.h);
+    const bounds = { minX: x, minY: y, maxX: x + w.w, maxY: y + w.h };
+    this.reserved.push({ b: bounds, until: Date.now() + 20000 });
+    const glyphs: Glyph[] = w.glyphs.map((g) => {
+      const m = g.m ?? [1, 0, 0, 1, 0, 0];
+      return { d: g.d, m: [m[0], m[1], m[2], m[3], m[4] + x, m[5] + y] };
+    });
+    this.painter.write(id, {
+      id: crypto.randomUUID(),
+      seq: 0,
+      tool: 'pen',
+      color: COLORS[a.color ?? ''] ?? COLORS.azul,
+      size: px(1),
+      points: coverPoints(bounds, Math.max(px(6), Math.min(w.h, w.w) / 3)),
+      realPressure: false,
+      author: 'ai',
+      createdAt: Date.now(),
+      glyphs,
+    }, ms);
+  }
+
+  /** Zona visible donde se puede escribir (sin la barra de arriba ni la de la llamada). */
+  private safeArea(): Bounds {
+    const r = this.area();
+    const px = (n: number) => this.painter.px(n);
+    return { minX: r.minX + px(16), minY: r.minY + px(72), maxX: r.maxX - px(16), maxY: r.maxY - px(90) };
+  }
+
+  /** Límites de todo lo que escribió la persona en la zona visible. */
+  private userContent(): Bounds | null {
+    const r = this.area();
+    let out: Bounds | null = null;
+    for (const s of this.model.strokes) {
+      if (s.author === 'ai') continue;
+      const b = strokeBounds(s);
+      if (b.maxX < r.minX || b.minX > r.maxX || b.maxY < r.minY || b.minY > r.maxY) continue;
+      out = out
+        ? { minX: Math.min(out.minX, b.minX), minY: Math.min(out.minY, b.minY), maxX: Math.max(out.maxX, b.maxX), maxY: Math.max(out.maxY, b.maxY) }
+        : { ...b };
+    }
+    return out;
+  }
+
+  /** El lugar libre más cercano a "want" (esquina superior izquierda) donde cabe un rectángulo w×h. */
+  private freeSpot(want: P, w: number, h: number): P {
+    const px = (n: number) => this.painter.px(n);
+    const safe = this.safeArea();
+    const margin = px(8);
+    const now = Date.now();
+    this.reserved = this.reserved.filter((r) => r.until > now);
+    const obstacles: Bounds[] = [
+      ...this.model.strokes.map((s) => strokeBounds(s)).filter((b) => b.maxX >= safe.minX && b.minX <= safe.maxX && b.maxY >= safe.minY && b.minY <= safe.maxY),
+      ...this.reserved.map((r) => r.b),
+    ];
+    const free = (x: number, y: number) =>
+      obstacles.every((o) => x + w + margin <= o.minX || x - margin >= o.maxX || y + h + margin <= o.minY || y - margin >= o.maxY);
+    const inside = (x: number, y: number) => x >= safe.minX && y >= safe.minY && x + w <= safe.maxX && y + h <= safe.maxY;
+    if (inside(want[0], want[1]) && free(want[0], want[1])) return want;
+    const step = px(14);
+    let best: P | null = null;
+    let bestD = Infinity;
+    for (let y = safe.minY; y + h <= safe.maxY; y += step) {
+      for (let x = safe.minX; x + w <= safe.maxX; x += step) {
+        const d = Math.hypot(x - want[0], (y - want[1]) * 1.3); // un poco más caro moverse en vertical
+        if (d < bestD && free(x, y)) {
+          bestD = d;
+          best = [x, y];
+        }
+      }
+    }
+    return best ?? want;
   }
 
   /** Unión de los bloques pedidos. */

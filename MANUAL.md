@@ -150,8 +150,14 @@ Todas aceptan `puntero: true` (trazo láser temporal, para recalcar algo ya marc
 | `flecha(hacia_bloque \| hasta, desde, color)` | Flecha a mano, cuerpo un poco curvo y punta en "V" | Hecha |
 | `dibujar(trazos, color, grosor)` | **El lápiz libre**: diagramas, ejes, curvas, vectores | Hecha |
 | `borrar_mis_marcas()` | Borra los trazos de la IA (también hay un botón "Marcas IA") | Hecha (Fase 5) |
-| `escribir(texto, …)` | Texto con letra manuscrita animada | Pendiente |
-| `escribir_formula(latex, …)` | Fórmula | Pendiente |
+| `escribir(texto, cerca_de_bloque, lado \| posicion, tamano, color)` | Texto con letra manuscrita (Caveat + opentype.js), revelado de izquierda a derecha | Hecha |
+| `escribir_formula(latex, …mismos)` | Fórmula con MathJax (se carga aparte, 570 KB) convertida a contornos | Hecha |
+
+Sin posición, la app busca **espacio libre** (debajo de lo escrito) sin tapar nada. Los textos se guardan como
+trazos con `glyphs` (contornos SVG), así se borran, deshacen y exportan como cualquier trazo.
+
+**Figuras perfectas** (`src/board/shapes.ts`): si dejas el lápiz quieto ~0,5 s al final de un trazo grande,
+se reconoce línea, círculo, elipse, triángulo, rectángulo o polígono y se reemplaza por la figura limpia.
 
 **Humanización** (lo hace la app, no la IA): suavizar los puntos, añadir temblor leve, variar la presión
 y animar a ~velocidad de mano.

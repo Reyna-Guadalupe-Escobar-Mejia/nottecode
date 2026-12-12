@@ -21,4 +21,15 @@ export interface Stroke {
   author: 'user' | 'ai';
   /** Momento en que se empezó (ms). Servirá para agrupar trazos en "pasos". */
   createdAt: number;
+  /**
+   * Texto o fórmula escrita por la IA: figuras rellenas (contornos de letras) en lugar de un trazo.
+   * Si existe, "points" solo sirve para el borrador y los límites (una rejilla que cubre el texto).
+   */
+  glyphs?: Glyph[];
+}
+
+/** Contorno en formato SVG ("d"), con una transformación opcional [a, b, c, d, e, f]. */
+export interface Glyph {
+  d: string;
+  m?: [number, number, number, number, number, number];
 }

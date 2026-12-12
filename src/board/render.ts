@@ -29,6 +29,8 @@ export class Renderer {
   eraserCursor: { x: number; y: number; r: number } | null = null;
   /** Trazos que la IA está dibujando en este momento (animados). */
   readonly aiLive = new Set<Stroke>();
+  /** Textos de la IA a medio escribir: hasta qué x (de la pizarra) ya se ven. */
+  readonly aiReveal = new Map<Stroke, number>();
   /** Trazos del puntero ya terminados (se desvanecen juntos tras un momento sin usarlo). */
   private lasers: Stroke[] = [];
   private laserEnd = 0;
@@ -144,6 +146,17 @@ export class Renderer {
       this.viewport.apply(ctx, this.dpr);
       if (s.tool === 'laser') {
         paintLaser(ctx, livePath(s), 1, this.dpr);
+      } else if (s.glyphs) {
+        // Texto que se va escribiendo de izquierda a derecha.
+        const b = strokeBounds(s);
+        const x = this.aiReveal.get(s) ?? b.maxX;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(b.minX - 50, b.minY - 50, x - b.minX + 50, b.maxY - b.minY + 100);
+        ctx.clip();
+        ctx.fillStyle = s.color;
+        ctx.fill(strokePath(s));
+        ctx.restore();
       } else {
         ctx.fillStyle = s.color;
         ctx.fill(livePath(s));

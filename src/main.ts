@@ -3,6 +3,7 @@ import { BoardVision, MAX_SIDE } from './ai/vision';
 import { Painter } from './ai/painter';
 import { drawLabels, findBlocks, type Block } from './ai/blocks';
 import { DrawTools } from './ai/tools';
+import { preloadWriting } from './ai/writing';
 import type { Bounds } from './board/geometry';
 import { BoardInput } from './board/input';
 import { CallWidget } from './ui/callWidget';
@@ -92,7 +93,10 @@ const vision = new BoardVision(
   (img) => call.sendImage(img),
 );
 renderer.onLasersGone = () => vision.changed();
-call.onConnected = () => vision.sendNow();
+call.onConnected = () => {
+  vision.sendNow();
+  preloadWriting(); // letra manuscrita y fórmulas de la IA, para que escriba sin espera
+};
 
 // La IA dibuja: sus funciones se convierten en trazos a mano alzada.
 const painter = new Painter(model, viewport, renderer);

@@ -15,14 +15,15 @@ function options(s: Stroke, last: boolean) {
   if (s.tool === 'laser') {
     return { size: s.size, thinning: 0, smoothing: 0.6, streamline: 0.5, simulatePressure: false, last };
   }
+  // streamline = estabilizador: más alto, más suaviza el temblor de la mano (con un poco de retraso).
   if (s.tool === 'highlighter') {
-    return { size: s.size, thinning: 0, smoothing: 0.5, streamline: 0.5, simulatePressure: false, last };
+    return { size: s.size, thinning: 0, smoothing: 0.6, streamline: 0.62, simulatePressure: false, last };
   }
   return {
     size: s.size,
     thinning: 0.6,
-    smoothing: 0.5,
-    streamline: 0.45,
+    smoothing: 0.6,
+    streamline: 0.62,
     simulatePressure: !s.realPressure,
     last,
   };
@@ -44,6 +45,7 @@ function outlineToPath(pts: number[][]): Path2D {
 
 /** Figura de un trazo que se está dibujando (no se guarda en caché). */
 export function livePath(s: Stroke): Path2D {
+  if (s.glyphs) return strokePath(s);
   return outlineToPath(getStroke(s.points, options(s, false)));
 }
 
@@ -51,10 +53,35 @@ export function livePath(s: Stroke): Path2D {
 export function strokePath(s: Stroke): Path2D {
   let p = pathCache.get(s);
   if (!p) {
-    p = outlineToPath(getStroke(s.points, options(s, true)));
+    p = s.glyphs ? glyphsPath(s.glyphs) : outlineToPath(getStroke(s.points, options(s, true)));
     pathCache.set(s, p);
   }
   return p;
+}
+
+/** Une los contornos de un texto o fórmula en una sola figura. */
+function glyphsPath(glyphs: NonNullable<Stroke['glyphs']>): Path2D {
+  const path = new Path2D();
+  for (const g of glyphs) {
+    const m = g.m;
+    path.addPath(new Path2D(g.d), m ? new DOMMatrix(m) : undefined);
+  }
+  return path;
+}
+
+/** Puntos en zigzag que cubren un rectángulo (para que el borrador alcance un texto en cualquier parte). */
+export function coverPoints(b: Bounds, step: number): [number, number, number][] {
+  const out: [number, number, number][] = [];
+  let flip = false;
+  for (let y = b.minY; y <= b.maxY + 1e-9; y += step) {
+    const row: [number, number, number][] = [];
+    for (let x = b.minX; x <= b.maxX + 1e-9; x += step) row.push([x, y, 0.5]);
+    row.push([b.maxX, y, 0.5]);
+    out.push(...(flip ? row.reverse() : row));
+    flip = !flip;
+  }
+  out.push([b.maxX, b.maxY, 0.5]);
+  return out;
 }
 
 export function strokeBounds(s: Stroke): Bounds {

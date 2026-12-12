@@ -32,6 +32,8 @@ interface Job {
   speed: number;
   /** Pausa antes de empezar (ms), como cuando la mano se mueve al siguiente trazo. */
   delay: number;
+  /** Texto o fórmula: se revela de izquierda a derecha en "ms" milisegundos. */
+  reveal?: { minX: number; maxX: number; ms: number };
 }
 
 /** Velocidad de la mano (px de pantalla por segundo) y duración máxima de un trazo. */
@@ -66,7 +68,7 @@ export class Painter {
     const tool = pen.tool ?? 'pen';
     let line = resample(pts, this.px(3));
     if (tool !== 'highlighter' && line.length > 2) line = chaikin(line, 2);
-    line = wobble(line, this.px(opts.wobble ?? 0.9), this.px(70));
+    line = wobble(line, this.px(opts.wobble ?? 0.55), this.px(80));
     const full = withPressure(line, tool === 'pen');
     const dist = [0];
     for (let i = 1; i < full.length; i++) {
@@ -95,12 +97,28 @@ export class Painter {
     if (!this.frame) this.frame = requestAnimationFrame(this.tick);
   }
 
+  /** Pone en cola un texto o fórmula ya armado (trazo con glyphs); se "escribe" de izquierda a derecha. */
+  write(callId: string, stroke: Stroke, ms: number): void {
+    const xs = stroke.points.map((p) => p[0]);
+    this.queue.push({
+      callId,
+      stroke,
+      full: stroke.points,
+      dist: [],
+      speed: 0,
+      delay: GAP_MS,
+      reveal: { minX: Math.min(...xs), maxX: Math.max(...xs), ms },
+    });
+    if (!this.frame) this.frame = requestAnimationFrame(this.tick);
+  }
+
   /** Cancela lo que falta por dibujar de esas llamadas (p. ej. si la interrumpiste). */
   cancel(callIds?: string[]): void {
     const keep = (j: Job) => callIds !== undefined && !callIds.includes(j.callId);
     this.queue = this.queue.filter(keep);
     if (this.current && !keep(this.current.job)) {
       this.renderer.aiLive.delete(this.current.job.stroke);
+      this.renderer.aiReveal.delete(this.current.job.stroke);
       this.current = null;
       this.renderer.invalidate(false);
     }
@@ -115,13 +133,22 @@ export class Painter {
       this.renderer.aiLive.add(job.stroke);
     }
     const { job, start } = this.current;
-    const reach = Math.max(0, now - start) * job.speed;
-    let n = 1;
-    while (n < job.full.length && job.dist[n] <= reach) n++;
-    job.stroke.points = job.full.slice(0, n);
+    let done: boolean;
+    if (job.reveal) {
+      const t = Math.min(1, Math.max(0, now - start) / job.reveal.ms);
+      this.renderer.aiReveal.set(job.stroke, job.reveal.minX + (job.reveal.maxX - job.reveal.minX) * t);
+      done = t >= 1;
+    } else {
+      const reach = Math.max(0, now - start) * job.speed;
+      let n = 1;
+      while (n < job.full.length && job.dist[n] <= reach) n++;
+      job.stroke.points = job.full.slice(0, n);
+      done = n >= job.full.length;
+    }
 
-    if (n >= job.full.length) {
+    if (done) {
       this.renderer.aiLive.delete(job.stroke);
+      this.renderer.aiReveal.delete(job.stroke);
       this.current = null;
       job.stroke.points = job.full;
       if (job.stroke.tool === 'laser') {
@@ -153,7 +180,7 @@ export class Painter {
     for (let i = 0; i <= N; i++) {
       const t = a0 + (sweep * i) / N;
       // Pequeñas irregularidades y el final un poco "abierto", como un óvalo hecho a mano.
-      const k = 1 + 0.035 * Math.sin(2 * t + phase) + 0.06 * (i / N);
+      const k = 1 + 0.022 * Math.sin(2 * t + phase) + 0.045 * (i / N);
       const x = Math.cos(t) * rx * k, y = Math.sin(t) * ry * k;
       pts.push([cx + x * Math.cos(tilt) - y * Math.sin(tilt), cy + x * Math.sin(tilt) + y * Math.cos(tilt)]);
     }

@@ -91,7 +91,7 @@ export class LiveCall {
   /** Se llama cada vez que la conexión queda lista (también tras reconectar). */
   onConnected: () => void = () => {};
   /** Ejecuta una función que pidió la IA (dibujar) y devuelve el resultado. */
-  onToolCall: (c: FunctionCall) => Record<string, unknown> = () => ({ error: 'No disponible.' });
+  onToolCall: (c: FunctionCall) => Promise<Record<string, unknown>> = async () => ({ error: 'No disponible.' });
   /** La IA canceló funciones que había pedido (porque la interrumpiste). */
   onToolCancel: (ids: string[]) => void = () => {};
 
@@ -204,7 +204,7 @@ export class LiveCall {
       return;
     }
 
-    if (m.toolCall?.functionCalls?.length) this.runTools(m.toolCall.functionCalls);
+    if (m.toolCall?.functionCalls?.length) void this.runTools(m.toolCall.functionCalls);
     if (m.toolCallCancellation?.ids?.length) this.onToolCancel(m.toolCallCancellation.ids);
 
     const sc = m.serverContent;
@@ -232,16 +232,20 @@ export class LiveCall {
     }
   }
 
-  private runTools(calls: FunctionCall[]): void {
-    const functionResponses = calls.map((c) => ({
-      id: c.id,
-      name: c.name,
-      // Si tocaste ✋ mientras hablaba, no dibuja lo que venía en ese turno.
-      response: this.discardTurn ? { error: 'La persona te interrumpió; no se dibujó.' } : this.onToolCall(c),
-      // Solo queda en el contexto: no hace que la IA vuelva a hablar.
-      scheduling: FunctionResponseScheduling.SILENT,
-    }));
-    this.session?.sendToolResponse({ functionResponses });
+  private async runTools(calls: FunctionCall[]): Promise<void> {
+    const session = this.session;
+    // Si tocaste ✋ mientras hablaba, no dibuja lo que venía en ese turno.
+    const skip = this.discardTurn;
+    const functionResponses = await Promise.all(
+      calls.map(async (c) => ({
+        id: c.id,
+        name: c.name,
+        response: skip ? { error: 'La persona te interrumpió; no se dibujó.' } : await this.onToolCall(c),
+        // Solo queda en el contexto: no hace que la IA vuelva a hablar.
+        scheduling: FunctionResponseScheduling.SILENT,
+      })),
+    );
+    if (session && session === this.session) session.sendToolResponse({ functionResponses });
   }
 
   private onClose(e: CloseEvent): void {

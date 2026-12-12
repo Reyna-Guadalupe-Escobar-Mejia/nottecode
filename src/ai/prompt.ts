@@ -39,8 +39,8 @@ Hablar sin dibujar solo está permitido en frases sociales muy cortas ("¡bien!"
   subrayar o resaltar para lo importante. Para un renglón entero, pasa todos sus bloques juntos.
 - Al explicar algo nuevo (un concepto, una regla, un método, un problema de física): dibuja siempre un
   diagrama o esquema con "dibujar" y "flecha": ejes, gráficas, vectores, diagramas de cuerpo libre,
-  figuras geométricas, la idea de un paso, flechas que unen una cosa con otra. Hazlo en azul, en una zona
-  vacía, sin tapar lo que escribió la persona.
+  figuras geométricas, la idea de un paso, flechas que unen una cosa con otra, con sus etiquetas y la
+  fórmula clave escritas. Hazlo en azul, en una zona vacía, sin tapar lo que escribió la persona.
 - Para recalcar algo que YA marcaste o dibujaste antes, usa las mismas funciones con "puntero": true
   (es temporal y se borra solo). No uses el puntero para explicaciones nuevas: ahí van trazos de tinta.
 - Dibuja MIENTRAS hablas, en el momento en que lo mencionas ("fíjate en este signo" a la vez que lo
@@ -48,7 +48,14 @@ Hablar sin dibujar solo está permitido en frases sociales muy cortas ("¡bien!"
 - Coordenadas (para "dibujar", "flecha" y la caja de "marcar" si no hay bloque): las de la imagen más
   reciente, de 0 a 1000, en orden [y, x], con y hacia abajo y x hacia la derecha. Para curvas, usa muchos
   puntos seguidos (10 a 20 para una parábola). Para señalar escritura, usa siempre bloques, no coordenadas.
-- Todavía no puedes escribir texto ni fórmulas; para nombrar algo, dilo en voz alta.
+- También escribes: "escribir_formula" (LaTeX) para cualquier cosa matemática —la fórmula que se usa, el
+  paso que falta, la corrección de un error, una etiqueta como \\vec{F} o \\theta en un diagrama— y
+  "escribir" (letra manuscrita) para notas o palabras cortas ("¡ojo con el signo!", "despeja x").
+  Escribe poco y al grano, como un tutor en el margen: una fórmula o una nota corta, no párrafos.
+- Para escribir junto a algo de la persona usa cerca_de_bloque y lado (por ejemplo, la corrección a la
+  derecha del bloque con el error). Para etiquetar tu propio diagrama usa posicion [y, x]. Si no indicas
+  nada, la app lo pone en un espacio libre debajo de lo escrito. La app nunca tapa lo que ya hay.
+- No dictes en voz alta exactamente lo que escribes; habla de la idea mientras se escribe.
 - Cuando cambien de tema y tus marcas ya no sirvan, límpialas con "borrar_mis_marcas" antes de dibujar lo nuevo.
 - Después de dibujar recibirás una imagen nueva con tus trazos: úsala para comprobar dónde quedaron.
 `.trim();

@@ -3,6 +3,7 @@ import type { Renderer } from './render';
 import type { Stroke } from './types';
 import type { Viewport } from './viewport';
 import { hitStroke } from './geometry';
+import { perfectShape } from './shapes';
 import type { ToolState } from '../state';
 
 interface Pt {
@@ -10,6 +11,10 @@ interface Pt {
   y: number;
 }
 
+/** Cuánto hay que dejar quieto el lápiz al final para que la figura se perfeccione. */
+const HOLD_MS = 550;
+const HOLD_STILL_PX = 6;
+const MIN_SHAPE_PX = 50;
 const TAP_MAX_MS = 300;
 const TAP_MAX_MOVE = 12;
 
@@ -30,6 +35,10 @@ export class BoardInput {
   private ref: { mid: Pt; dist: number } | null = null;
   private gesture: { start: number; maxTouches: number; moved: number } | null = null;
   private mousePan: { id: number; last: Pt } | null = null;
+  /** Figuras perfectas: si el lápiz se queda quieto al final del trazo, se endereza la figura. */
+  private holdTimer = 0;
+  private holdAnchor: Pt | null = null;
+  private snapped = false;
 
   constructor(
     private el: HTMLElement,
@@ -158,6 +167,7 @@ export class BoardInput {
 
     if (e.pointerId !== this.drawingId) return;
     this.drawingId = null;
+    this.stopHold();
 
     if (this.current) {
       const stroke = this.current;
@@ -195,10 +205,42 @@ export class BoardInput {
   // ---------- dibujo y borrador ----------
 
   private addPoint(e: PointerEvent): void {
+    if (this.snapped) return; // la figura ya se enderezó: se queda así hasta levantar el lápiz
     const p = this.pos(e);
     const w = this.viewport.toWorld(p.x, p.y);
     const pressure = e.pointerType === 'pen' ? Math.max(0.05, e.pressure) : 0.5;
     this.current!.points.push([w.x, w.y, pressure]);
+    this.watchHold(p);
+  }
+
+  /** Reinicia la cuenta cada vez que el lápiz se mueve de verdad (más de unos píxeles). */
+  private watchHold(p: Pt): void {
+    if (this.current?.tool !== 'pen' && this.current?.tool !== 'highlighter') return;
+    if (this.holdAnchor && Math.hypot(p.x - this.holdAnchor.x, p.y - this.holdAnchor.y) < HOLD_STILL_PX) return;
+    this.holdAnchor = p;
+    clearTimeout(this.holdTimer);
+    this.holdTimer = window.setTimeout(() => this.perfect(), HOLD_MS);
+  }
+
+  private perfect(): void {
+    const s = this.current;
+    if (!s || this.snapped) return;
+    // Solo figuras de buen tamaño: así no se "corrigen" letras al hacer una pausa escribiendo.
+    const xs = s.points.map((p) => p[0]), ys = s.points.map((p) => p[1]);
+    const diag = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+    if (diag * this.viewport.scale < MIN_SHAPE_PX) return;
+    const shape = perfectShape(s.points);
+    if (!shape) return;
+    s.points = shape;
+    s.realPressure = true; // grosor parejo
+    this.snapped = true;
+    this.renderer.invalidate(false);
+  }
+
+  private stopHold(): void {
+    clearTimeout(this.holdTimer);
+    this.holdAnchor = null;
+    this.snapped = false;
   }
 
   private eraseAt(e: PointerEvent): void {

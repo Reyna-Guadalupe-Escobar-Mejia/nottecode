@@ -1,6 +1,15 @@
-import { GoogleGenAI, MediaResolution, Modality, type LiveServerMessage, type Session } from '@google/genai';
+import {
+  FunctionResponseScheduling,
+  GoogleGenAI,
+  MediaResolution,
+  Modality,
+  type FunctionCall,
+  type LiveServerMessage,
+  type Session,
+} from '@google/genai';
 import { Mic, Speaker } from './audio';
 import { TUTOR_PROMPT } from './prompt';
+import { DRAW_TOOLS } from './tools';
 import type { AiSettings } from './settings';
 
 export type CallState = 'idle' | 'connecting' | 'listening' | 'speaking';
@@ -81,6 +90,10 @@ export class LiveCall {
 
   /** Se llama cada vez que la conexión queda lista (también tras reconectar). */
   onConnected: () => void = () => {};
+  /** Ejecuta una función que pidió la IA (dibujar) y devuelve el resultado. */
+  onToolCall: (c: FunctionCall) => Record<string, unknown> = () => ({ error: 'No disponible.' });
+  /** La IA canceló funciones que había pedido (porque la interrumpiste). */
+  onToolCancel: (ids: string[]) => void = () => {};
 
   /** Manda una imagen de la pizarra (JPEG en base64). */
   sendImage(base64Jpeg: string): void {
@@ -148,6 +161,8 @@ export class LiveCall {
         config: {
           responseModalities: [Modality.AUDIO],
           systemInstruction: TUTOR_PROMPT,
+          // Funciones para dibujar en la pizarra (se ejecutan sin que la IA deje de hablar).
+          tools: [{ functionDeclarations: DRAW_TOOLS }],
           speechConfig: {
             voiceConfig: { prebuiltVoiceConfig: { voiceName: s.voice } },
             languageCode: s.language,
@@ -189,6 +204,9 @@ export class LiveCall {
       return;
     }
 
+    if (m.toolCall?.functionCalls?.length) this.runTools(m.toolCall.functionCalls);
+    if (m.toolCallCancellation?.ids?.length) this.onToolCancel(m.toolCallCancellation.ids);
+
     const sc = m.serverContent;
     if (!sc) return;
     if (sc.interrupted) {
@@ -212,6 +230,18 @@ export class LiveCall {
       this.discardTurn = false;
       this.onTurnEnd();
     }
+  }
+
+  private runTools(calls: FunctionCall[]): void {
+    const functionResponses = calls.map((c) => ({
+      id: c.id,
+      name: c.name,
+      // Si tocaste ✋ mientras hablaba, no dibuja lo que venía en ese turno.
+      response: this.discardTurn ? { error: 'La persona te interrumpió; no se dibujó.' } : this.onToolCall(c),
+      // Solo queda en el contexto: no hace que la IA vuelva a hablar.
+      scheduling: FunctionResponseScheduling.SILENT,
+    }));
+    this.session?.sendToolResponse({ functionResponses });
   }
 
   private onClose(e: CloseEvent): void {

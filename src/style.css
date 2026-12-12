@@ -338,3 +338,5 @@ canvas {
 
 .call .interrupt { background: #fff3d6; color: #7a5300; font-size: 18px; }
 .call .interrupt span { font-size: 15px; }
+
+.call [data-c="clear-ai"] span { font-size: 14px; }

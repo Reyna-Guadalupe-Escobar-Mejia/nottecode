@@ -27,6 +27,8 @@ export class Renderer {
   live: Stroke | null = null;
   /** Círculo del borrador, en coordenadas de pantalla. */
   eraserCursor: { x: number; y: number; r: number } | null = null;
+  /** Trazos que la IA está dibujando en este momento (animados). */
+  readonly aiLive = new Set<Stroke>();
   /** Trazos del puntero ya terminados (se desvanecen juntos tras un momento sin usarlo). */
   private lasers: Stroke[] = [];
   private laserEnd = 0;
@@ -135,6 +137,13 @@ export class Renderer {
         for (const s of this.lasers) paintLaser(ctx, strokePath(s), alpha, this.dpr);
         this.invalidate(false); // sigue animando hasta que desaparezcan
       }
+    }
+
+    for (const s of this.aiLive) {
+      if (s.points.length === 0) continue;
+      this.viewport.apply(ctx, this.dpr);
+      ctx.fillStyle = s.color;
+      ctx.fill(livePath(s));
     }
 
     if (this.live && this.live.points.length > 0) {

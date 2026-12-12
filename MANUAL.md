@@ -133,16 +133,20 @@ temblor y variación de presión, para que parezcan hechos a mano y no círculos
 
 ---
 
-## 7. Funciones que la IA puede llamar (v1)
+## 7. Funciones que la IA puede llamar
 
-| Función | Qué hace |
-|---|---|
-| `dibujar_trazo(puntos, color, grosor, opacidad, herramienta)` | **El lápiz libre.** Cualquier trazo: óvalos, tachones, flechas, diagramas, manchas |
-| `marcar_bloque(id_bloque, estilo, color)` | Atajo: la app calcula el contorno del bloque y lo encierra, subraya o tacha **a mano alzada** (nunca perfecto) |
-| `escribir(texto, x, y, tamaño, color)` | Texto con letra manuscrita animada |
-| `escribir_formula(latex, x, y, tamaño, color)` | Fórmula con KaTeX |
-| `borrar_trazos_ia(ids?)` | Borra los trazos de la IA (todos o algunos) |
-| `espacio_libre(ancho, alto)` → `(x, y)` | Pregunta a la app dónde hay espacio vacío para escribir o dibujar |
+Coordenadas: las de la imagen más reciente que vio la IA, de 0 a 1000, en orden `[y, x]`
+(la convención nativa de Gemini). Están declaradas en `src/ai/tools.ts` y las dibuja `src/ai/painter.ts`.
+Son *NON_BLOCKING*: la IA sigue hablando mientras se dibujan, y la respuesta va con `SILENT`.
+
+| Función | Qué hace | Estado |
+|---|---|---|
+| `marcar(estilo, caja, color)` | Encierra, subraya, tacha, equis, recuadro o resalta. La app **ajusta la caja a la tinta** que hay dentro | Hecha (Fase 5) |
+| `flecha(desde, hasta, color)` | Flecha a mano, cuerpo un poco curvo y punta en "V" | Hecha (Fase 5) |
+| `dibujar(trazos, color, grosor)` | **El lápiz libre**: diagramas, ejes, curvas, vectores | Hecha (Fase 5) |
+| `borrar_mis_marcas()` | Borra los trazos de la IA (también hay un botón "Marcas IA") | Hecha (Fase 5) |
+| `escribir(texto, …)` | Texto con letra manuscrita animada | Pendiente |
+| `escribir_formula(latex, …)` | Fórmula | Pendiente |
 
 **Humanización** (lo hace la app, no la IA): suavizar los puntos, añadir temblor leve, variar la presión
 y animar a ~velocidad de mano.

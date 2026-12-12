@@ -22,6 +22,8 @@ export class CallWidget {
     private call: LiveCall,
     private settings: SettingsDialog,
     private vision: BoardVision,
+    /** Marcas que dibujó la IA: si hay alguna y cómo borrarlas todas. */
+    private aiMarks: { has: () => boolean; clear: () => void },
   ) {
     this.el = document.createElement('div');
     this.el.className = 'call';
@@ -29,6 +31,7 @@ export class CallWidget {
       <div class="captions" hidden></div>
       <div class="call-bar">
         <span class="status"><i class="pulse"></i><span></span></span>
+        <button data-c="clear-ai" title="Borrar las marcas de la IA" hidden>${icons.eraser}<span>Marcas IA</span></button>
         <button data-c="settings" title="Ajustes de la IA">${icons.settings}</button>
         <button data-c="interrupt" class="interrupt" title="Interrumpir a la IA para hablar" hidden>✋<span>Interrumpir</span></button>
         <button data-c="vision" title="La IA ve tu pizarra" hidden>${icons.eye}</button>
@@ -52,6 +55,9 @@ export class CallWidget {
       case 'mute':
         this.call.muted = !this.call.muted;
         this.render(this.call.state);
+        break;
+      case 'clear-ai':
+        this.aiMarks.clear();
         break;
       case 'interrupt':
         this.call.interrupt();
@@ -105,10 +111,16 @@ export class CallWidget {
     eye.setAttribute('aria-pressed', String(!this.vision.enabled));
 
     this.el.querySelector<HTMLElement>('[data-c="settings"]')!.hidden = active;
+    this.refreshMarks();
     if (!active) this.el.querySelector<HTMLElement>('.captions')!.hidden = true;
 
     cancelAnimationFrame(this.raf);
     if (active) this.animate();
+  }
+
+  /** Muestra el botón de borrar marcas solo si la IA dibujó algo. */
+  refreshMarks(): void {
+    this.el.querySelector<HTMLElement>('[data-c="clear-ai"]')!.hidden = !this.aiMarks.has();
   }
 
   /** El punto de estado late con tu voz. */

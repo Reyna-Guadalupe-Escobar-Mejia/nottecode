@@ -1,5 +1,8 @@
 import { LiveCall } from './ai/call';
 import { BoardVision, MAX_SIDE } from './ai/vision';
+import { Painter } from './ai/painter';
+import { DrawTools } from './ai/tools';
+import type { Bounds } from './board/geometry';
 import { BoardInput } from './board/input';
 import { CallWidget } from './ui/callWidget';
 import { SettingsDialog } from './ui/settingsDialog';
@@ -63,12 +66,18 @@ const settingsDialog = new SettingsDialog();
 const call = new LiveCall();
 
 // La IA "ve" lo que tienes en pantalla (como cuando compartes pantalla).
+const visibleArea = (): Bounds => {
+  const a = viewport.toWorld(0, 0);
+  const b = viewport.toWorld(renderer.width, renderer.height);
+  return { minX: a.x, minY: a.y, maxX: b.x, maxY: b.y };
+};
+/** Zona de la pizarra de la última imagen que vio la IA (sus coordenadas se refieren a ella). */
+let seenArea: Bounds | null = null;
 const vision = new BoardVision(
   () => call.connected,
   () => {
-    const a = viewport.toWorld(0, 0);
-    const b = viewport.toWorld(renderer.width, renderer.height);
-    const area = { minX: a.x, minY: a.y, maxX: b.x, maxY: b.y };
+    const area = visibleArea();
+    seenArea = area;
     const ppu = MAX_SIDE / Math.max(area.maxX - area.minX, area.maxY - area.minY);
     // Incluye lo que señalas con el puntero, para que la IA sepa de qué hablas.
     return renderImage([...model.strokes, ...renderer.visibleLasers()], renderer.background, area, ppu);
@@ -77,9 +86,22 @@ const vision = new BoardVision(
 );
 renderer.onLasersGone = () => vision.changed();
 call.onConnected = () => vision.sendNow();
+
+// La IA dibuja: sus funciones se convierten en trazos a mano alzada.
+const painter = new Painter(model, viewport, renderer);
+const drawTools = new DrawTools(painter, model, () => seenArea ?? visibleArea());
+call.onToolCall = (c) => drawTools.run(c);
+call.onToolCancel = (ids) => painter.cancel(ids);
 model.onChange(() => vision.changed());
 
-new CallWidget(call, settingsDialog, vision);
+const callWidget = new CallWidget(call, settingsDialog, vision, {
+  has: () => model.strokes.some((s) => s.author === 'ai'),
+  clear: () => {
+    painter.cancel();
+    model.remove(model.strokes.filter((s) => s.author === 'ai'));
+  },
+});
+model.onChange(() => callWidget.refreshMarks());
 
 // Atajos de teclado (para cuando uses la PC o un teclado con el iPad).
 window.addEventListener('keydown', (e) => {

@@ -48,7 +48,9 @@ const toolbar = new Toolbar(document.querySelector<HTMLElement>('#toolbar')!, {
   onExport: () => exportPng(model.strokes, renderer.background, session.meta?.name ?? 'pizarra'),
   getTitle: () => session.meta?.name ?? '',
 });
-new BoardInput(document.querySelector<HTMLElement>('#live')!, model, viewport, renderer, tools, onViewChange);
+new BoardInput(document.querySelector<HTMLElement>('#live')!, model, viewport, renderer, tools, onViewChange, () =>
+  vision.changed(),
+);
 
 model.onChange(() => renderer.invalidate());
 session.onChange(() => toolbar.update());
@@ -68,10 +70,12 @@ const vision = new BoardVision(
     const b = viewport.toWorld(renderer.width, renderer.height);
     const area = { minX: a.x, minY: a.y, maxX: b.x, maxY: b.y };
     const ppu = MAX_SIDE / Math.max(area.maxX - area.minX, area.maxY - area.minY);
-    return renderImage(model.strokes, renderer.background, area, ppu);
+    // Incluye lo que señalas con el puntero, para que la IA sepa de qué hablas.
+    return renderImage([...model.strokes, ...renderer.visibleLasers()], renderer.background, area, ppu);
   },
   (img) => call.sendImage(img),
 );
+renderer.onLasersGone = () => vision.changed();
 call.onConnected = () => vision.sendNow();
 model.onChange(() => vision.changed());
 
@@ -93,6 +97,7 @@ window.addEventListener('keydown', (e) => {
     if (key === 'p') tools.setTool('pen');
     else if (key === 'h') tools.setTool('highlighter');
     else if (key === 'e') tools.setTool('eraser');
+    else if (key === 'l') tools.setTool('laser');
     else if (key === 'escape') {
       panel.hide();
       settingsDialog.hide();

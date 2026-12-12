@@ -1,5 +1,5 @@
 /** Herramientas de la pizarra. */
-export type Tool = 'pen' | 'highlighter' | 'eraser';
+export type Tool = 'pen' | 'highlighter' | 'eraser' | 'laser';
 
 /** Punto de un trazo en coordenadas de la pizarra: [x, y, presión 0–1]. */
 export type Point = [x: number, y: number, pressure: number];
@@ -9,7 +9,8 @@ export interface Stroke {
   id: string;
   /** Orden de dibujo (los mayores van encima). */
   seq: number;
-  tool: 'pen' | 'highlighter';
+  /** 'laser' = puntero: nunca se guarda, se borra solo a los pocos segundos. */
+  tool: 'pen' | 'highlighter' | 'laser';
   color: string;
   /** Grosor en unidades de la pizarra. */
   size: number;

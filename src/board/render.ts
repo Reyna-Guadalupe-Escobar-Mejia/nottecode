@@ -9,6 +9,11 @@ const LINE = '#e3ded2';
 const GRID = 32;
 const ROW = 40;
 
+/** Puntero: color, cuánto se queda quieto tras el último trazo y cuánto tarda en desvanecerse. */
+export const LASER_COLOR = '#ff2d55';
+const LASER_HOLD_MS = 1500;
+const LASER_FADE_MS = 800;
+
 /**
  * Dibuja la pizarra en dos capas:
  * - base: fondo y trazos terminados (se redibuja al cambiar algo o mover la cámara)
@@ -22,6 +27,11 @@ export class Renderer {
   live: Stroke | null = null;
   /** Círculo del borrador, en coordenadas de pantalla. */
   eraserCursor: { x: number; y: number; r: number } | null = null;
+  /** Trazos del puntero ya terminados (se desvanecen juntos tras un momento sin usarlo). */
+  private lasers: Stroke[] = [];
+  private laserEnd = 0;
+  /** Se llama cuando los trazos del puntero terminan de desaparecer. */
+  onLasersGone: () => void = () => {};
 
   width = 0;
   height = 0;
@@ -65,6 +75,28 @@ export class Renderer {
     }
   }
 
+  /** Un trazo del puntero terminó: queda a la vista y luego se desvanece. */
+  finishLaser(stroke: Stroke): void {
+    this.lasers.push(stroke);
+    this.laserEnd = performance.now();
+    this.invalidate(false);
+  }
+
+  /** Opacidad de los trazos del puntero: 1 enteros, 0 ya desaparecidos. */
+  private laserAlpha(now = performance.now()): number {
+    if (this.live?.tool === 'laser') return 1; // mientras sigues señalando, no se borra nada
+    if (this.lasers.length === 0) return 0;
+    const t = now - this.laserEnd - LASER_HOLD_MS;
+    return t <= 0 ? 1 : Math.max(0, 1 - t / LASER_FADE_MS);
+  }
+
+  /** Trazos del puntero visibles ahora (se incluyen en la imagen que ve la IA). */
+  visibleLasers(): Stroke[] {
+    const out = this.laserAlpha() > 0 ? [...this.lasers] : [];
+    if (this.live?.tool === 'laser' && this.live.points.length > 0) out.push(this.live);
+    return out;
+  }
+
   private visibleWorld(): Bounds {
     const a = this.viewport.toWorld(0, 0);
     const b = this.viewport.toWorld(this.width, this.height);
@@ -93,11 +125,27 @@ export class Renderer {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, this.liveCanvas.width, this.liveCanvas.height);
 
+    if (this.lasers.length > 0) {
+      const alpha = this.laserAlpha();
+      if (alpha <= 0) {
+        this.lasers = [];
+        this.onLasersGone();
+      } else {
+        this.viewport.apply(ctx, this.dpr);
+        for (const s of this.lasers) paintLaser(ctx, strokePath(s), alpha, this.dpr);
+        this.invalidate(false); // sigue animando hasta que desaparezcan
+      }
+    }
+
     if (this.live && this.live.points.length > 0) {
       this.viewport.apply(ctx, this.dpr);
-      // La capa live usa mix-blend-mode: multiply (CSS), así el resaltador se ve igual que al terminar.
-      ctx.fillStyle = this.live.color;
-      ctx.fill(livePath(this.live));
+      if (this.live.tool === 'laser') {
+        paintLaser(ctx, livePath(this.live), 1, this.dpr);
+      } else {
+        // La capa live usa mix-blend-mode: multiply (CSS), así el resaltador se ve igual que al terminar.
+        ctx.fillStyle = this.live.color;
+        ctx.fill(livePath(this.live));
+      }
     }
 
     if (this.eraserCursor) {
@@ -169,6 +217,17 @@ export function contentBounds(strokes: readonly Stroke[], pad = 40): Bounds | nu
     maxY = Math.max(maxY, b.maxY);
   }
   return { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
+}
+
+/** Trazo del puntero: rojo brillante con resplandor. */
+function paintLaser(ctx: CanvasRenderingContext2D, path: Path2D, alpha: number, dpr: number): void {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.shadowColor = LASER_COLOR;
+  ctx.shadowBlur = 10 * dpr;
+  ctx.fillStyle = LASER_COLOR;
+  ctx.fill(path);
+  ctx.restore();
 }
 
 export function paintStroke(ctx: CanvasRenderingContext2D, s: Stroke, path: Path2D): void {

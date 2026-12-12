@@ -12,6 +12,9 @@ const pathCache = new WeakMap<Stroke, Path2D>();
 const boundsCache = new WeakMap<Stroke, Bounds>();
 
 function options(s: Stroke, last: boolean) {
+  if (s.tool === 'laser') {
+    return { size: s.size, thinning: 0, smoothing: 0.6, streamline: 0.5, simulatePressure: false, last };
+  }
   if (s.tool === 'highlighter') {
     return { size: s.size, thinning: 0, smoothing: 0.5, streamline: 0.5, simulatePressure: false, last };
   }

@@ -8,7 +8,12 @@ import { onTap } from './tap';
 
 const BACKGROUNDS: Background[] = ['cuadricula', 'rayas', 'liso'];
 const BG_LABEL: Record<Background, string> = { cuadricula: 'Cuadrícula', rayas: 'Rayas', liso: 'Liso' };
-const TOOL_LABEL: Record<Tool, string> = { pen: 'Lápiz', highlighter: 'Resaltador', eraser: 'Borrador' };
+const TOOL_LABEL: Record<Tool, string> = {
+  pen: 'Lápiz',
+  highlighter: 'Resaltador',
+  laser: 'Puntero (se borra solo)',
+  eraser: 'Borrador',
+};
 const DOT = [6, 10, 15];
 
 interface Deps {
@@ -38,7 +43,7 @@ export class Toolbar {
         <button data-action="redo" title="Rehacer (toque con 3 dedos)">${icons.redo}</button>
       </div>
       <div class="group">
-        ${(['pen', 'highlighter', 'eraser'] as Tool[])
+        ${(['pen', 'highlighter', 'laser', 'eraser'] as Tool[])
           .map((t) => `<button data-tool="${t}" title="${TOOL_LABEL[t]}">${icons[t]}</button>`)
           .join('')}
       </div>
@@ -106,7 +111,9 @@ export class Toolbar {
     });
 
     const colors = this.el.querySelector<HTMLElement>('.colors')!;
-    if (tools.tool === 'eraser') {
+    const sizes = this.el.querySelector<HTMLElement>('.sizes')!;
+    sizes.hidden = tools.tool === 'laser'; // el puntero tiene un solo color y grosor
+    if (tools.tool === 'eraser' || tools.tool === 'laser') {
       colors.hidden = true;
     } else {
       colors.hidden = false;

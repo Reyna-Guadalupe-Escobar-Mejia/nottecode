@@ -38,6 +38,8 @@ export class BoardInput {
     private renderer: Renderer,
     private tools: ToolState,
     private onViewChange: () => void,
+    /** Se llama mientras usas el puntero (para que la IA vea lo que señalas). */
+    private onLaser: () => void = () => {},
   ) {
     el.addEventListener('pointerdown', this.down);
     el.addEventListener('pointermove', this.move);
@@ -95,14 +97,15 @@ export class BoardInput {
       this.erasing = new Set();
       this.eraseAt(e);
     } else {
+      const laser = tool === 'laser';
       this.current = {
         id: crypto.randomUUID(),
-        seq: this.model.nextSeq(),
+        seq: laser ? 0 : this.model.nextSeq(), // el puntero no se guarda
         tool,
         color: this.tools.color,
         size: this.tools.size / this.viewport.scale,
         points: [],
-        realPressure: e.pointerType === 'pen',
+        realPressure: e.pointerType === 'pen' && !laser,
         author: 'user',
         createdAt: Date.now(),
       };
@@ -134,6 +137,7 @@ export class BoardInput {
       else if (this.erasing) this.eraseAt(ev);
     }
     this.renderer.invalidate(this.erasing !== null);
+    if (this.current?.tool === 'laser') this.onLaser();
   };
 
   private up = (e: PointerEvent): void => {
@@ -159,7 +163,12 @@ export class BoardInput {
       const stroke = this.current;
       this.current = null;
       this.renderer.live = null;
-      if (stroke.points.length > 0) this.model.add(stroke);
+      if (stroke.tool === 'laser') {
+        this.renderer.finishLaser(stroke);
+        this.onLaser();
+      } else if (stroke.points.length > 0) {
+        this.model.add(stroke);
+      }
     }
 
     if (this.erasing) {

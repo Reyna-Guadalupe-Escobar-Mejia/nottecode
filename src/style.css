@@ -1,0 +1,38 @@
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #1e1e24;
+  color: #f2f2f2;
+  font-family: -apple-system, system-ui, "Segoe UI", sans-serif;
+  /* Evita selección de texto, menú de lupa y zoom del navegador al dibujar */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: none;
+}
+
+#app {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+header {
+  padding: 16px 20px;
+  padding-top: max(16px, env(safe-area-inset-top));
+}
+
+header h1 { margin: 0 0 4px; font-size: 22px; }
+header p { margin: 0; opacity: 0.7; font-size: 14px; }
+
+#estado { font-variant-numeric: tabular-nums; }
+
+canvas {
+  flex: 1;
+  width: 100%;
+  background: #fbfaf7;
+  display: block;
+}

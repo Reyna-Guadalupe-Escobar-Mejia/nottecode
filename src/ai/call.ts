@@ -1,0 +1,198 @@
+import { GoogleGenAI, Modality, type LiveServerMessage, type Session } from '@google/genai';
+import { Mic, Speaker } from './audio';
+import { TUTOR_PROMPT } from './prompt';
+import type { AiSettings } from './settings';
+
+export type CallState = 'idle' | 'connecting' | 'listening' | 'speaking';
+export type Speakerish = 'tu' | 'ia';
+
+const MAX_RECONNECTS = 3;
+
+/**
+ * Llamada de voz en tiempo real con Gemini Live.
+ * Toda la conexión con Google está aquí, para que un cambio de la API toque un solo archivo.
+ */
+export class LiveCall {
+  state: CallState = 'idle';
+  onState: (s: CallState) => void = () => {};
+  onCaption: (who: Speakerish, text: string) => void = () => {};
+  onTurnEnd: () => void = () => {};
+  onError: (msg: string) => void = () => {};
+
+  private settings!: AiSettings;
+  private ctx: AudioContext | null = null;
+  private mic: Mic | null = null;
+  private speaker: Speaker | null = null;
+  private session: Session | null = null;
+  private connId = 0;
+  private handle: string | undefined;
+  private reconnects = 0;
+  private wakeLock: { release(): Promise<void> } | null = null;
+
+  get muted(): boolean {
+    return this.mic?.muted ?? false;
+  }
+  set muted(v: boolean) {
+    if (this.mic) this.mic.muted = v;
+    if (v) this.session?.sendRealtimeInput({ audioStreamEnd: true });
+  }
+  get micLevel(): number {
+    return this.mic?.level ?? 0;
+  }
+
+  /** Empieza la llamada. Debe llamarse directamente desde un toque (Safari lo exige para el audio). */
+  async start(settings: AiSettings): Promise<void> {
+    if (this.state !== 'idle') return;
+    this.settings = settings;
+    this.handle = undefined;
+    this.reconnects = 0;
+    this.setState('connecting');
+
+    // El audio se crea dentro del toque, antes de cualquier espera.
+    this.ctx = new AudioContext();
+    void this.ctx.resume();
+    this.speaker = new Speaker(this.ctx);
+    this.speaker.onIdle = () => {
+      if (this.state === 'speaking') this.setState('listening');
+    };
+
+    try {
+      this.mic = new Mic(this.ctx, (b64) =>
+        this.session?.sendRealtimeInput({ audio: { data: b64, mimeType: 'audio/pcm;rate=16000' } }),
+      );
+      await this.mic.start();
+    } catch {
+      this.fail('No pude usar el micrófono. Revisa que Safari tenga permiso para usarlo.');
+      return;
+    }
+
+    try {
+      this.wakeLock = await (navigator as any).wakeLock?.request('screen'); // que no se apague la pantalla
+    } catch {
+      // no es importante
+    }
+
+    await this.connect();
+  }
+
+  /** Cuelga. */
+  stop(): void {
+    this.connId++; // ignora los eventos de la conexión vieja
+    this.session?.close();
+    this.session = null;
+    this.mic?.stop();
+    this.speaker?.stop();
+    void this.ctx?.close();
+    void this.wakeLock?.release().catch(() => {});
+    this.mic = this.speaker = this.ctx = this.wakeLock = null;
+    this.setState('idle');
+  }
+
+  private async connect(): Promise<void> {
+    const id = ++this.connId;
+    const s = this.settings;
+    const ai = new GoogleGenAI({ apiKey: s.apiKey, httpOptions: { apiVersion: 'v1beta' } });
+    try {
+      const session = await ai.live.connect({
+        model: s.model,
+        config: {
+          responseModalities: [Modality.AUDIO],
+          systemInstruction: TUTOR_PROMPT,
+          speechConfig: {
+            voiceConfig: { prebuiltVoiceConfig: { voiceName: s.voice } },
+            languageCode: s.language,
+          },
+          inputAudioTranscription: {},
+          outputAudioTranscription: {},
+          // Conversaciones largas: resume el inicio en vez de cortar a los 15 minutos.
+          contextWindowCompression: { slidingWindow: {} },
+          // Permite reconectar sin perder la conversación (Google corta cada ~10 minutos).
+          sessionResumption: this.handle ? { handle: this.handle } : {},
+        },
+        callbacks: {
+          onmessage: (m) => id === this.connId && this.onMessage(m),
+          onerror: (e) => id === this.connId && console.warn('Gemini Live error', e),
+          onclose: (e) => id === this.connId && this.onClose(e),
+        },
+      });
+      if (id !== this.connId) {
+        session.close(); // colgaste mientras conectaba
+        return;
+      }
+      this.session = session;
+      this.setState(this.speaker?.playing ? 'speaking' : 'listening');
+    } catch (err) {
+      if (id === this.connId) this.fail(describe(String((err as Error)?.message ?? err)));
+    }
+  }
+
+  private onMessage(m: LiveServerMessage): void {
+    const upd = m.sessionResumptionUpdate;
+    if (upd?.resumable && upd.newHandle) this.handle = upd.newHandle;
+
+    if (m.goAway) {
+      // Google avisa que va a cortar: reconectamos ya, con la misma conversación.
+      void this.reconnect();
+      return;
+    }
+
+    const sc = m.serverContent;
+    if (!sc) return;
+    if (sc.interrupted) {
+      this.speaker?.stop();
+      this.setState('listening');
+    }
+    for (const part of sc.modelTurn?.parts ?? []) {
+      if (part.inlineData?.data) {
+        this.speaker?.play(part.inlineData.data);
+        this.setState('speaking');
+      }
+    }
+    if (sc.inputTranscription?.text) this.onCaption('tu', sc.inputTranscription.text);
+    if (sc.outputTranscription?.text) this.onCaption('ia', sc.outputTranscription.text);
+    if (sc.turnComplete) this.onTurnEnd();
+  }
+
+  private onClose(e: CloseEvent): void {
+    this.session = null;
+    if (this.state === 'idle') return;
+    if (this.handle && this.reconnects < MAX_RECONNECTS) {
+      void this.reconnect();
+    } else {
+      this.fail(describe(e.reason || `código ${e.code}`));
+    }
+  }
+
+  private async reconnect(): Promise<void> {
+    this.reconnects++;
+    const old = this.session;
+    this.session = null;
+    this.connId++; // que el cierre de la vieja no cuente
+    old?.close();
+    this.setState('connecting');
+    await this.connect();
+  }
+
+  private fail(msg: string): void {
+    this.stop();
+    this.onError(msg);
+  }
+
+  private setState(s: CallState): void {
+    if (s === this.state) return;
+    this.state = s;
+    this.onState(s);
+  }
+}
+
+/** Traduce los errores más comunes a algo entendible. */
+function describe(raw: string): string {
+  const r = raw.toLowerCase();
+  if (r.includes('api key') || r.includes('api_key') || r.includes('permission') || r.includes('unauthenticated'))
+    return 'La clave de Gemini no es válida. Revísala en Ajustes.';
+  if (r.includes('model') && (r.includes('not found') || r.includes('not supported')))
+    return 'Ese modelo de Gemini no existe o no admite voz en tiempo real. Revisa el modelo en Ajustes.';
+  if (r.includes('quota') || r.includes('exhausted') || r.includes('rate'))
+    return 'Se alcanzó el límite de uso de Gemini. Espera un rato e inténtalo de nuevo.';
+  return `Se cortó la llamada (${raw}).`;
+}

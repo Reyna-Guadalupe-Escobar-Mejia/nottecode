@@ -1,4 +1,7 @@
+import { LiveCall } from './ai/call';
 import { BoardInput } from './board/input';
+import { CallWidget } from './ui/callWidget';
+import { SettingsDialog } from './ui/settingsDialog';
 import { BoardModel } from './board/model';
 import { Renderer } from './board/render';
 import { Viewport } from './board/viewport';
@@ -51,9 +54,13 @@ window.addEventListener('resize', () => renderer.resize());
 
 void session.start();
 
+// Llamada de voz con la IA.
+const settingsDialog = new SettingsDialog();
+new CallWidget(new LiveCall(), settingsDialog);
+
 // Atajos de teclado (para cuando uses la PC o un teclado con el iPad).
 window.addEventListener('keydown', (e) => {
-  if ((e.target as HTMLElement).closest?.('input, textarea')) return;
+  if ((e.target as HTMLElement).closest?.('input, textarea, select')) return;
   const mod = e.ctrlKey || e.metaKey;
   const key = e.key.toLowerCase();
   if (mod && key === 'z') {
@@ -67,7 +74,10 @@ window.addEventListener('keydown', (e) => {
     if (key === 'p') tools.setTool('pen');
     else if (key === 'h') tools.setTool('highlighter');
     else if (key === 'e') tools.setTool('eraser');
-    else if (key === 'escape') panel.hide();
+    else if (key === 'escape') {
+      panel.hide();
+      settingsDialog.hide();
+    }
   }
 });
 

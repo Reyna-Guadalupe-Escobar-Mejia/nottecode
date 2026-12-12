@@ -7,6 +7,8 @@ export type CallState = 'idle' | 'connecting' | 'listening' | 'speaking';
 export type Speakerish = 'tu' | 'ia';
 
 const MAX_RECONNECTS = 3;
+/** Espera tras terminar de hablar la IA antes de reabrir el micrófono (eco de la habitación). */
+const ECHO_TAIL_MS = 350;
 
 /**
  * Llamada de voz en tiempo real con Gemini Live.
@@ -28,6 +30,38 @@ export class LiveCall {
   private handle: string | undefined;
   private reconnects = 0;
   private wakeLock: { release(): Promise<void> } | null = null;
+  /** true tras tocar ✋: se descarta el resto de lo que la IA estaba diciendo. */
+  private discardTurn = false;
+  private resumeTimer = 0;
+
+  /**
+   * Modo altavoz (sin audífonos): el micrófono se pausa mientras la IA habla,
+   * para que no se escuche a sí misma. Para interrumpirla se usa interrupt() (botón ✋).
+   */
+  get speakerMode(): boolean {
+    return !this.settings?.headphones;
+  }
+
+  /** Corta a la IA y te deja hablar (modo altavoz). */
+  interrupt(): void {
+    if (this.state !== 'speaking') return;
+    this.speaker?.stop();
+    this.discardTurn = true;
+    this.resumeMic();
+    this.setState('listening');
+  }
+
+  private pauseMic(): void {
+    clearTimeout(this.resumeTimer);
+    if (this.speakerMode && this.mic) this.mic.paused = true;
+  }
+
+  private resumeMic(delay = 0): void {
+    clearTimeout(this.resumeTimer);
+    this.resumeTimer = window.setTimeout(() => {
+      if (this.mic) this.mic.paused = false;
+    }, delay);
+  }
 
   get muted(): boolean {
     return this.mic?.muted ?? false;
@@ -67,13 +101,15 @@ export class LiveCall {
     this.speaker = new Speaker(this.ctx);
     this.speaker.onIdle = () => {
       if (this.state === 'speaking') this.setState('listening');
+      this.resumeMic(ECHO_TAIL_MS);
     };
+    this.discardTurn = false;
 
     try {
       this.mic = new Mic(this.ctx, (b64) =>
         this.session?.sendRealtimeInput({ audio: { data: b64, mimeType: 'audio/pcm;rate=16000' } }),
       );
-      await this.mic.start(settings.headphones);
+      await this.mic.start();
     } catch {
       this.fail('No pude usar el micrófono. Revisa que Safari tenga permiso para usarlo.');
       return;
@@ -91,6 +127,7 @@ export class LiveCall {
   /** Cuelga. */
   stop(): void {
     this.connId++; // ignora los eventos de la conexión vieja
+    clearTimeout(this.resumeTimer);
     this.session?.close();
     this.session = null;
     this.mic?.stop();
@@ -156,17 +193,25 @@ export class LiveCall {
     if (!sc) return;
     if (sc.interrupted) {
       this.speaker?.stop();
+      this.discardTurn = false;
+      this.resumeMic();
       this.setState('listening');
     }
-    for (const part of sc.modelTurn?.parts ?? []) {
-      if (part.inlineData?.data) {
-        this.speaker?.play(part.inlineData.data);
-        this.setState('speaking');
+    if (!this.discardTurn) {
+      for (const part of sc.modelTurn?.parts ?? []) {
+        if (part.inlineData?.data) {
+          this.pauseMic();
+          this.speaker?.play(part.inlineData.data);
+          this.setState('speaking');
+        }
       }
+      if (sc.outputTranscription?.text) this.onCaption('ia', sc.outputTranscription.text);
     }
     if (sc.inputTranscription?.text) this.onCaption('tu', sc.inputTranscription.text);
-    if (sc.outputTranscription?.text) this.onCaption('ia', sc.outputTranscription.text);
-    if (sc.turnComplete) this.onTurnEnd();
+    if (sc.turnComplete) {
+      this.discardTurn = false;
+      this.onTurnEnd();
+    }
   }
 
   private onClose(e: CloseEvent): void {

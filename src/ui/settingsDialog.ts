@@ -43,8 +43,9 @@ export class SettingsDialog {
           <label class="check">
             <input name="headphones" type="checkbox" ${s.headphones ? 'checked' : ''}>
             <span>Uso audífonos</span>
-            <small>Mejora el sonido: la voz de la IA deja de subir y bajar de volumen.
-              Desactívalo si usas el altavoz del iPad (si no, la IA se escucharía a sí misma).</small>
+            <small>Con audífonos puedes interrumpir a la IA hablando.
+              Sin audífonos (altavoz), el micrófono se pausa mientras la IA habla para que no se escuche
+              a sí misma; para interrumpirla toca ✋.</small>
           </label>
           <label>
             <span>Modelo</span>

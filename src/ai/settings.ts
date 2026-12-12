@@ -4,7 +4,7 @@ export interface AiSettings {
   model: string;
   voice: string;
   language: string;
-  /** Con audífonos se apaga el cancelador de eco (el volumen de la IA queda parejo). */
+  /** Con audífonos puedes interrumpir hablando; sin ellos el micrófono se pausa mientras la IA habla. */
   headphones: boolean;
 }
 

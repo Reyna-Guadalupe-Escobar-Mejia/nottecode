@@ -33,7 +33,10 @@ function fromBase64(b64: string): Uint8Array {
 
 /** Micrófono: convierte la voz a PCM 16 bits, 16 kHz, en trozos codificados en base64. */
 export class Mic {
+  /** Silenciado por ti (botón 🎤). */
   muted = false;
+  /** Pausado por la app mientras la IA habla (modo altavoz). */
+  paused = false;
   /** Nivel de voz reciente (0–1), para la animación. */
   level = 0;
   private stream: MediaStream | null = null;
@@ -48,16 +51,16 @@ export class Mic {
   ) {}
 
   /**
-   * headphones = true: apaga el cancelador de eco del sistema. Con audífonos no hace falta
-   * (la voz de la IA no vuelve al micrófono) y así el iPad deja de subir y bajar el volumen.
+   * El cancelador de eco del sistema queda apagado: en el iPad sube y baja el volumen de la voz
+   * de la IA. En su lugar, sin audífonos la app pausa el micrófono mientras la IA habla
+   * (ver LiveCall), así la IA no se escucha a sí misma.
    */
-  async start(headphones = false): Promise<void> {
-    const processing = !headphones;
+  async start(): Promise<void> {
     this.stream = await navigator.mediaDevices.getUserMedia({
       audio: {
-        echoCancellation: processing,
-        noiseSuppression: processing,
-        autoGainControl: processing,
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
         channelCount: 1,
       },
     });
@@ -82,8 +85,15 @@ export class Mic {
   private push(input: Float32Array): void {
     let peak = 0;
     for (const v of input) peak = Math.max(peak, Math.abs(v));
-    this.level = this.muted ? 0 : Math.max(peak, this.level * 0.85);
-    if (this.muted) return;
+    const off = this.muted || this.paused;
+    this.level = off ? 0 : Math.max(peak, this.level * 0.85);
+    if (off) {
+      // Descarta lo que quedaba a medias para no mandar un trozo viejo al reanudar.
+      this.out = [];
+      this.tail = new Float32Array(0);
+      this.t = 0;
+      return;
+    }
 
     const data = new Float32Array(this.tail.length + input.length);
     data.set(this.tail);

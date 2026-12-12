@@ -30,6 +30,7 @@ export class CallWidget {
       <div class="call-bar">
         <span class="status"><i class="pulse"></i><span></span></span>
         <button data-c="settings" title="Ajustes de la IA">${icons.settings}</button>
+        <button data-c="interrupt" class="interrupt" title="Interrumpir a la IA para hablar" hidden>✋<span>Interrumpir</span></button>
         <button data-c="vision" title="La IA ve tu pizarra" hidden>${icons.eye}</button>
         <button data-c="mute" title="Silenciar micrófono" hidden>${icons.mic}</button>
         <button data-c="call" class="call-btn">${icons.phone}<span>Llamar</span></button>
@@ -51,6 +52,9 @@ export class CallWidget {
       case 'mute':
         this.call.muted = !this.call.muted;
         this.render(this.call.state);
+        break;
+      case 'interrupt':
+        this.call.interrupt();
         break;
       case 'vision':
         this.vision.enabled = !this.vision.enabled;
@@ -88,6 +92,11 @@ export class CallWidget {
     mute.hidden = !active;
     mute.innerHTML = this.call.muted ? icons.micOff : icons.mic;
     mute.setAttribute('aria-pressed', String(this.call.muted));
+
+    // En modo altavoz el micrófono se pausa mientras la IA habla: para hablar, se toca ✋.
+    this.el.querySelector<HTMLElement>('[data-c="interrupt"]')!.hidden = !(
+      state === 'speaking' && this.call.speakerMode
+    );
 
     const eye = this.el.querySelector<HTMLButtonElement>('[data-c="vision"]')!;
     eye.hidden = !active;

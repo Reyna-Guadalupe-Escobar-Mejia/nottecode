@@ -40,6 +40,12 @@ export class SettingsDialog {
               ${VOICES.map((v) => `<option ${v === s.voice ? 'selected' : ''}>${v}</option>`).join('')}
             </select>
           </label>
+          <label class="check">
+            <input name="headphones" type="checkbox" ${s.headphones ? 'checked' : ''}>
+            <span>Uso audífonos</span>
+            <small>Mejora el sonido: la voz de la IA deja de subir y bajar de volumen.
+              Desactívalo si usas el altavoz del iPad (si no, la IA se escucharía a sí misma).</small>
+          </label>
           <label>
             <span>Modelo</span>
             <input name="model" autocomplete="off" autocapitalize="off" spellcheck="false" value="${escapeAttr(s.model)}">
@@ -64,7 +70,13 @@ export class SettingsDialog {
       return;
     }
     const get = (name: string) => this.el.querySelector<HTMLInputElement>(`[name="${name}"]`)!.value.trim();
-    const s: AiSettings = { ...loadSettings(), apiKey: get('apiKey'), voice: get('voice'), model: get('model') };
+    const s: AiSettings = {
+      ...loadSettings(),
+      apiKey: get('apiKey'),
+      voice: get('voice'),
+      model: get('model'),
+      headphones: this.el.querySelector<HTMLInputElement>('[name="headphones"]')!.checked,
+    };
     saveSettings(s);
     this.hide();
     this.onSaved?.(s);

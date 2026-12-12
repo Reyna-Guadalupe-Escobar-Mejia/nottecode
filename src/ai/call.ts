@@ -60,7 +60,7 @@ export class LiveCall {
       this.mic = new Mic(this.ctx, (b64) =>
         this.session?.sendRealtimeInput({ audio: { data: b64, mimeType: 'audio/pcm;rate=16000' } }),
       );
-      await this.mic.start();
+      await this.mic.start(settings.headphones);
     } catch {
       this.fail('No pude usar el micrófono. Revisa que Safari tenga permiso para usarlo.');
       return;

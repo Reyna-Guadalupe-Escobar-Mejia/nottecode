@@ -325,3 +325,13 @@ canvas {
 .captions p + p { margin-top: 6px; }
 .captions .tu { opacity: 0.75; }
 .captions .error { color: #ffb4ab; }
+
+.form label.check {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 4px;
+}
+.form label.check input { width: 22px; height: 22px; margin: 0; accent-color: #2f5bd3; }
+.form label.check small { grid-column: 1 / -1; }

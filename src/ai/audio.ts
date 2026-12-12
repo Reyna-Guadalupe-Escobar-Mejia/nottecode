@@ -47,9 +47,19 @@ export class Mic {
     private onChunk: (base64: string) => void,
   ) {}
 
-  async start(): Promise<void> {
+  /**
+   * headphones = true: apaga el cancelador de eco del sistema. Con audífonos no hace falta
+   * (la voz de la IA no vuelve al micrófono) y así el iPad deja de subir y bajar el volumen.
+   */
+  async start(headphones = false): Promise<void> {
+    const processing = !headphones;
     this.stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+      audio: {
+        echoCancellation: processing,
+        noiseSuppression: processing,
+        autoGainControl: processing,
+        channelCount: 1,
+      },
     });
     const url = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }));
     await this.ctx.audioWorklet.addModule(url);
@@ -107,8 +117,22 @@ export class Speaker {
   onIdle: () => void = () => {};
   private next = 0;
   private sources = new Set<AudioBufferSourceNode>();
+  private output: AudioNode;
 
-  constructor(private ctx: AudioContext) {}
+  constructor(private ctx: AudioContext) {
+    // Emparejador de volumen: baja las partes fuertes y sube el conjunto,
+    // para que la voz de la IA suene pareja aunque Gemini cambie de intensidad.
+    const leveler = ctx.createDynamicsCompressor();
+    leveler.threshold.value = -26;
+    leveler.knee.value = 12;
+    leveler.ratio.value = 6;
+    leveler.attack.value = 0.005;
+    leveler.release.value = 0.3;
+    const makeup = ctx.createGain();
+    makeup.gain.value = 1.6;
+    leveler.connect(makeup).connect(ctx.destination);
+    this.output = leveler;
+  }
 
   get playing(): boolean {
     return this.sources.size > 0;
@@ -124,7 +148,7 @@ export class Speaker {
 
     const src = this.ctx.createBufferSource();
     src.buffer = buffer;
-    src.connect(this.ctx.destination);
+    src.connect(this.output);
     const at = Math.max(this.next, this.ctx.currentTime + 0.04);
     src.start(at);
     this.next = at + buffer.duration;

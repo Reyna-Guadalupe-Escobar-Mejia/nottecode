@@ -4,6 +4,8 @@ export interface AiSettings {
   model: string;
   voice: string;
   language: string;
+  /** Con audífonos se apaga el cancelador de eco (el volumen de la IA queda parejo). */
+  headphones: boolean;
 }
 
 const KEY = 'nottecode:ia';
@@ -14,6 +16,7 @@ export const DEFAULTS: AiSettings = {
   model: 'gemini-4-live',
   voice: 'Kore',
   language: 'es-US',
+  headphones: false,
 };
 
 export const VOICES = ['Kore', 'Aoede', 'Leda', 'Zephyr', 'Puck', 'Charon', 'Fenrir', 'Orus'];

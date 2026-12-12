@@ -1,9 +1,10 @@
 import { LiveCall } from './ai/call';
+import { BoardVision, MAX_SIDE } from './ai/vision';
 import { BoardInput } from './board/input';
 import { CallWidget } from './ui/callWidget';
 import { SettingsDialog } from './ui/settingsDialog';
 import { BoardModel } from './board/model';
-import { Renderer } from './board/render';
+import { Renderer, renderImage } from './board/render';
 import { Viewport } from './board/viewport';
 import { ToolState } from './state';
 import { BoardSession } from './storage/session';
@@ -34,6 +35,7 @@ const onViewChange = () => {
   renderer.invalidate();
   toolbar.updateZoom();
   session.viewChanged();
+  vision.changed();
 };
 
 const toolbar = new Toolbar(document.querySelector<HTMLElement>('#toolbar')!, {
@@ -56,7 +58,24 @@ void session.start();
 
 // Llamada de voz con la IA.
 const settingsDialog = new SettingsDialog();
-new CallWidget(new LiveCall(), settingsDialog);
+const call = new LiveCall();
+
+// La IA "ve" lo que tienes en pantalla (como cuando compartes pantalla).
+const vision = new BoardVision(
+  () => call.connected,
+  () => {
+    const a = viewport.toWorld(0, 0);
+    const b = viewport.toWorld(renderer.width, renderer.height);
+    const area = { minX: a.x, minY: a.y, maxX: b.x, maxY: b.y };
+    const ppu = MAX_SIDE / Math.max(area.maxX - area.minX, area.maxY - area.minY);
+    return renderImage(model.strokes, renderer.background, area, ppu);
+  },
+  (img) => call.sendImage(img),
+);
+call.onConnected = () => vision.sendNow();
+model.onChange(() => vision.changed());
+
+new CallWidget(call, settingsDialog, vision);
 
 // Atajos de teclado (para cuando uses la PC o un teclado con el iPad).
 window.addEventListener('keydown', (e) => {

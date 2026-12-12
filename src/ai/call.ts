@@ -1,4 +1,4 @@
-import { GoogleGenAI, Modality, type LiveServerMessage, type Session } from '@google/genai';
+import { GoogleGenAI, MediaResolution, Modality, type LiveServerMessage, type Session } from '@google/genai';
 import { Mic, Speaker } from './audio';
 import { TUTOR_PROMPT } from './prompt';
 import type { AiSettings } from './settings';
@@ -38,6 +38,19 @@ export class LiveCall {
   }
   get micLevel(): number {
     return this.mic?.level ?? 0;
+  }
+
+  /** true mientras hay conexión abierta con Gemini. */
+  get connected(): boolean {
+    return this.session !== null;
+  }
+
+  /** Se llama cada vez que la conexión queda lista (también tras reconectar). */
+  onConnected: () => void = () => {};
+
+  /** Manda una imagen de la pizarra (JPEG en base64). */
+  sendImage(base64Jpeg: string): void {
+    this.session?.sendRealtimeInput({ video: { data: base64Jpeg, mimeType: 'image/jpeg' } });
   }
 
   /** Empieza la llamada. Debe llamarse directamente desde un toque (Safari lo exige para el audio). */
@@ -102,6 +115,8 @@ export class LiveCall {
             voiceConfig: { prebuiltVoiceConfig: { voiceName: s.voice } },
             languageCode: s.language,
           },
+          // Calidad con la que "ve" las imágenes de la pizarra (media: legible y gasta pocos tokens).
+          mediaResolution: MediaResolution.MEDIA_RESOLUTION_MEDIUM,
           inputAudioTranscription: {},
           outputAudioTranscription: {},
           // Conversaciones largas: resume el inicio en vez de cortar a los 15 minutos.
@@ -121,6 +136,7 @@ export class LiveCall {
       }
       this.session = session;
       this.setState(this.speaker?.playing ? 'speaking' : 'listening');
+      this.onConnected();
     } catch (err) {
       if (id === this.connId) this.fail(describe(String((err as Error)?.message ?? err)));
     }

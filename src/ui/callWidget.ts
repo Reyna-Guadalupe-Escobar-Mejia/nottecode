@@ -1,4 +1,5 @@
 import type { CallState, LiveCall, Speakerish } from '../ai/call';
+import type { BoardVision } from '../ai/vision';
 import { loadSettings } from '../ai/settings';
 import { icons } from './icons';
 import type { SettingsDialog } from './settingsDialog';
@@ -20,6 +21,7 @@ export class CallWidget {
   constructor(
     private call: LiveCall,
     private settings: SettingsDialog,
+    private vision: BoardVision,
   ) {
     this.el = document.createElement('div');
     this.el.className = 'call';
@@ -28,6 +30,7 @@ export class CallWidget {
       <div class="call-bar">
         <span class="status"><i class="pulse"></i><span></span></span>
         <button data-c="settings" title="Ajustes de la IA">${icons.settings}</button>
+        <button data-c="vision" title="La IA ve tu pizarra" hidden>${icons.eye}</button>
         <button data-c="mute" title="Silenciar micrófono" hidden>${icons.mic}</button>
         <button data-c="call" class="call-btn">${icons.phone}<span>Llamar</span></button>
       </div>`;
@@ -47,6 +50,11 @@ export class CallWidget {
         break;
       case 'mute':
         this.call.muted = !this.call.muted;
+        this.render(this.call.state);
+        break;
+      case 'vision':
+        this.vision.enabled = !this.vision.enabled;
+        if (this.vision.enabled) this.vision.sendNow();
         this.render(this.call.state);
         break;
       case 'call':
@@ -80,6 +88,12 @@ export class CallWidget {
     mute.hidden = !active;
     mute.innerHTML = this.call.muted ? icons.micOff : icons.mic;
     mute.setAttribute('aria-pressed', String(this.call.muted));
+
+    const eye = this.el.querySelector<HTMLButtonElement>('[data-c="vision"]')!;
+    eye.hidden = !active;
+    eye.innerHTML = this.vision.enabled ? icons.eye : icons.eyeOff;
+    eye.title = this.vision.enabled ? 'La IA ve tu pizarra (toca para ocultarla)' : 'La IA no ve tu pizarra (toca para mostrarla)';
+    eye.setAttribute('aria-pressed', String(!this.vision.enabled));
 
     this.el.querySelector<HTMLElement>('[data-c="settings"]')!.hidden = active;
     if (!active) this.el.querySelector<HTMLElement>('.captions')!.hidden = true;

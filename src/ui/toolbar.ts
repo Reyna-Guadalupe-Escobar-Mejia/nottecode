@@ -45,18 +45,32 @@ export class Toolbar {
         <button data-action="clear" title="Borrar todo">${icons.trash}</button>
       </div>`;
 
-    this.el.addEventListener('click', this.onClick);
-    // Que tocar la barra nunca dibuje ni mueva la pizarra.
-    this.el.addEventListener('pointerdown', (e) => e.stopPropagation());
+    // Safari en iPad a veces no genera "click" con el Apple Pencil (la punta se mueve
+    // un poquito al tocar). Por eso los botones se activan al levantar el lápiz/dedo/mouse.
+    this.el.addEventListener('pointerdown', (e) => {
+      e.stopPropagation(); // que tocar la barra nunca dibuje ni mueva la pizarra
+      this.pressed = (e.target as HTMLElement).closest('button');
+    });
+    this.el.addEventListener('pointerup', (e) => {
+      const btn = (e.target as HTMLElement).closest('button');
+      if (btn && btn === this.pressed && !btn.disabled) this.activate(btn);
+      this.pressed = null;
+    });
+    this.el.addEventListener('pointercancel', () => (this.pressed = null));
+    // Teclado (Enter/Espacio): el navegador manda un click sin puntero (detail = 0).
+    this.el.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest('button');
+      if (btn && e.detail === 0) this.activate(btn);
+    });
 
     d.tools.onChange(() => this.update());
     d.model.onChange(() => this.update());
     this.update();
   }
 
-  private onClick = (e: MouseEvent): void => {
-    const btn = (e.target as HTMLElement).closest('button');
-    if (!btn) return;
+  private pressed: HTMLButtonElement | null = null;
+
+  private activate(btn: HTMLButtonElement): void {
     const { tools, model, viewport, renderer } = this.d;
 
     if (btn.dataset.tool) tools.setTool(btn.dataset.tool as Tool);
